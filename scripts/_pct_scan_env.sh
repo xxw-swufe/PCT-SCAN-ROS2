@@ -30,6 +30,18 @@ fi
 
 export LD_LIBRARY_PATH="$PCT_DEPS_ROOT/gtsam-4.2/lib:$PCT_DEPS_ROOT/osqp-1.0.0/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 source "$PCT_SCAN_PROJECT_ROOT/install/setup.bash"
+
+# If CYCLONEDDS_URI specifies a network interface that cannot be bound in the current namespace/container,
+# unset it to allow CycloneDDS to automatically select an active loopback/LAN interface.
+if [[ -n "${CYCLONEDDS_URI:-}" ]]; then
+  if [[ "$CYCLONEDDS_URI" =~ name=\"([^\"]+)\" ]]; then
+    if_name="${BASH_REMATCH[1]}"
+    if ! ip link show "$if_name" >/dev/null 2>&1; then
+      unset CYCLONEDDS_URI
+    fi
+  fi
+fi
+
 set -u
 
 export PCT_SCAN_ROS2_ROOT="$PCT_SCAN_PROJECT_ROOT"

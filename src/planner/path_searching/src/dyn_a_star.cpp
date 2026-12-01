@@ -91,6 +91,47 @@ vector<GridNodePtr> AStar::retrievePath(GridNodePtr current)
     return path;
 }
 
+bool AStar::findNearestFreeIndex(const Vector3i &seed_idx, const Vector3d &prefer_pt, double yaw, int max_radius_cells, Vector3i &free_idx)
+{
+    bool found = false;
+    double best_score = 1e18;
+
+    for (int r = 1; r <= max_radius_cells; ++r)
+    {
+        for (int dx = -r; dx <= r; ++dx)
+        {
+            for (int dy = -r; dy <= r; ++dy)
+            {
+                if (std::max(std::abs(dx), std::abs(dy)) != r)
+                    continue;
+
+                Vector3i cand(seed_idx(0) + dx, seed_idx(1) + dy, seed_idx(2));
+                if (cand(0) < 1 || cand(0) >= POOL_SIZE_(0) - 1 ||
+                    cand(1) < 1 || cand(1) >= POOL_SIZE_(1) - 1 ||
+                    cand(2) < 1 || cand(2) >= POOL_SIZE_(2) - 1)
+                    continue;
+
+                const Vector3d cand_pt = Index2Coord(cand);
+                if (checkOccupancy(cand_pt, yaw) != 0)
+                    continue;
+
+                const double dist_seed = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
+                const double dist_pref = (cand_pt - prefer_pt).head<2>().norm();
+                const double score = dist_seed + 0.25 * dist_pref;
+                if (score < best_score)
+                {
+                    best_score = score;
+                    free_idx = cand;
+                    found = true;
+                }
+            }
+        }
+        if (found)
+            return true;
+    }
+    return false;
+}
+
 bool AStar::ConvertToIndexAndAdjustStartEndPoints(Vector3d start_pt, Vector3d end_pt, Vector3i &start_idx, Vector3i &end_idx)
 {
     if (!Coord2Index(start_pt, start_idx) || !Coord2Index(end_pt, end_idx))
@@ -105,39 +146,53 @@ bool AStar::ConvertToIndexAndAdjustStartEndPoints(Vector3d start_pt, Vector3d en
     int occ = checkOccupancy(Index2Coord(start_idx), path_yaw);
     if (occ)
     {
-        //ROS_WARN("Start point is insdide an obstacle.");
-        do
+        Vector3i escaped_idx;
+        if (findNearestFreeIndex(start_idx, end_pt, path_yaw, 16, escaped_idx))
         {
-            start_pt -= start_to_end * step_size_;
-            if (!Coord2Index(start_pt, start_idx))
-                return false;
-
-            occ = checkOccupancy(Index2Coord(start_idx), path_yaw);
-            if (occ == -1)
+            start_idx = escaped_idx;
+        }
+        else
+        {
+            do
             {
-                RCLCPP_WARN(rclcpp::get_logger("path_searching"), "[Astar] Start point outside the map region.");
-                return false;
-            }
-        } while (occ);
+                start_pt -= start_to_end * step_size_;
+                if (!Coord2Index(start_pt, start_idx))
+                    return false;
+
+                occ = checkOccupancy(Index2Coord(start_idx), path_yaw);
+                if (occ == -1)
+                {
+                    RCLCPP_WARN(rclcpp::get_logger("path_searching"), "[Astar] Start point outside the map region.");
+                    return false;
+                }
+            } while (occ);
+        }
     }
 
     occ = checkOccupancy(Index2Coord(end_idx), path_yaw);
     if (occ)
     {
-        //ROS_WARN("End point is insdide an obstacle.");
-        do
+        Vector3i escaped_idx;
+        if (findNearestFreeIndex(end_idx, start_pt, path_yaw, 16, escaped_idx))
         {
-            end_pt += start_to_end * step_size_;
-            if (!Coord2Index(end_pt, end_idx))
-                return false;
-
-            occ = checkOccupancy(Index2Coord(end_idx), path_yaw);
-            if (occ == -1)
+            end_idx = escaped_idx;
+        }
+        else
+        {
+            do
             {
-                RCLCPP_WARN(rclcpp::get_logger("path_searching"), "[Astar] End point outside the map region.");
-                return false;
-            }
-        } while (occ);
+                end_pt += start_to_end * step_size_;
+                if (!Coord2Index(end_pt, end_idx))
+                    return false;
+
+                occ = checkOccupancy(Index2Coord(end_idx), path_yaw);
+                if (occ == -1)
+                {
+                    RCLCPP_WARN(rclcpp::get_logger("path_searching"), "[Astar] End point outside the map region.");
+                    return false;
+                }
+            } while (occ);
+        }
     }
 
     return true;

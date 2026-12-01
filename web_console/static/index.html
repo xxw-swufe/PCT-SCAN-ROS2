@@ -1,0 +1,2673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unitree Go2 导航场景采控与标注工作台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  </script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    body { background-color: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .card { background-color: #161b22; border: 1px solid #30363d; border-radius: 0.75rem; }
+    input, select, textarea { background-color: #0d1117 !important; border-color: #30363d !important; color: #f0f6fc !important; }
+    input:focus, select:focus, textarea:focus { border-color: #38bdf8 !important; outline: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 顶部导航栏 -->
+  <header class="border-b border-gray-800 bg-[#161b22]/90 backdrop-blur sticky top-0 z-50 px-6 py-3.5 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="w-9 h-9 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center font-bold text-lg">
+        <i class="fa-solid fa-dog"></i>
+      </div>
+      <div>
+        <h1 class="text-base font-semibold text-white tracking-wide">Go2 复杂地形导航采控与场景标注平台</h1>
+        <p class="text-xs text-gray-400">PCT-Planner 全局规划 + SCAN-Planner 局部避障 · 真实雷达与调优工作台</p>
+      </div>
+    </div>
+    <!-- 顶部功能模式切换标签 -->
+    <div class="flex items-center space-x-1 bg-gray-900/90 p-1 rounded-xl border border-gray-800 text-xs">
+      <button id="tab-btn-annotation" onclick="switchMainTab('annotation')" class="px-3.5 py-1.5 rounded-lg font-medium text-sky-400 bg-gray-800 shadow-sm flex items-center space-x-1.5 transition">
+        <i class="fa-solid fa-pen-ruler"></i>
+        <span>情景标注与采集</span>
+      </button>
+      <button id="tab-btn-navigation" onclick="switchMainTab('navigation')" class="px-3.5 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition">
+        <i class="fa-solid fa-satellite-dish"></i>
+        <span>实机选点与避障训练</span>
+      </button>
+    </div>
+    <div class="flex items-center space-x-4">
+      <div id="robot-status-pill" class="flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-800 text-gray-400 border border-gray-700">
+        <span class="w-2.5 h-2.5 rounded-full bg-gray-500 animate-pulse"></span>
+        <span id="robot-status-text">检测中...</span>
+      </div>
+      <button onclick="refreshStatus()" class="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-gray-800 transition" title="刷新状态">
+        <i class="fa-solid fa-rotate"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- 主体内容: 1. 标注与采集视图 -->
+  <main id="view-annotation" class="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- 左侧主栏：情景标注与障碍物编辑 (8 cols) -->
+    <div class="lg:col-span-8 space-y-6">
+
+      <!-- 场景基本信息卡片 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-map-location-dot text-sky-400"></i>
+            <h2 class="text-sm font-semibold text-white">场景情景标注（Scenario Meta）</h2>
+          </div>
+          <div class="flex space-x-2">
+            <button onclick="newScene()" class="px-2.5 py-1 text-xs rounded bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700">
+              <i class="fa-solid fa-plus mr-1"></i>新建场景
+            </button>
+            <button onclick="saveCurrentScene()" class="px-3 py-1 text-xs rounded bg-sky-600 hover:bg-sky-500 text-white font-medium shadow-sm transition">
+              <i class="fa-solid fa-floppy-disk mr-1"></i>保存标注
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 text-xs">
+          <div>
+            <label class="block text-gray-400 mb-1">场景唯一 ID</label>
+            <input id="scene-id" type="text" class="w-full px-3 py-2 rounded border text-sm" placeholder="如: corridor_box_01">
+          </div>
+          <div>
+            <label class="block text-gray-400 mb-1">场景名称</label>
+            <input id="scene-name" type="text" class="w-full px-3 py-2 rounded border text-sm" placeholder="如: 房间走廊前方障碍测试">
+          </div>
+          <div>
+            <label class="block text-gray-400 mb-1">对应机载 Rosbag 数据包</label>
+            <input id="scene-bag" type="text" class="w-full px-3 py-2 rounded border text-sm" placeholder="点击右侧机载列表【关联】自动填入">
+          </div>
+          <div>
+            <label class="block text-gray-400 mb-1">情景地形类型 (Scenario Type)</label>
+            <select id="scene-type" class="w-full px-3 py-2 rounded border text-sm">
+              <option value="corridor">🚪 狭窄通道与走廊 (Narrow Corridor)</option>
+              <option value="staircase">🪜 跨楼层楼梯 (Staircase / Multi-floor)</option>
+              <option value="ramp">📐 陡坡与连续坡道 (Ramp & Slope)</option>
+              <option value="obstacle_field">🧱 静态密集立柱障碍场 (Obstacle Field)</option>
+              <option value="outdoor">🌲 室外高低不平复杂自然地形 (Outdoor)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mt-3 text-xs">
+          <label class="block text-gray-400 mb-1">场景描述与测试要点</label>
+          <textarea id="scene-desc" rows="2" class="w-full px-3 py-2 rounded border text-sm" placeholder="记录现场特征，例如：房间走廊，正前方约2米有障碍物，旁边可通行区域略窄..."></textarea>
+        </div>
+
+        <!-- 起终点与楼层 -->
+        <div class="mt-4 pt-4 border-t border-gray-800 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div class="bg-gray-900/60 p-3 rounded-lg border border-gray-800/80">
+            <span class="text-emerald-400 font-semibold flex items-center mb-2">
+              <i class="fa-solid fa-location-dot mr-1.5"></i>规划起点 (X, Y, Z)
+            </span>
+            <div class="grid grid-cols-3 gap-1">
+              <input id="start-x" type="number" step="0.5" value="0.0" class="px-2 py-1 rounded border text-center" title="X">
+              <input id="start-y" type="number" step="0.5" value="0.0" class="px-2 py-1 rounded border text-center" title="Y">
+              <input id="start-z" type="number" step="0.1" value="0.0" class="px-2 py-1 rounded border text-center" title="Z">
+            </div>
+          </div>
+          <div class="bg-gray-900/60 p-3 rounded-lg border border-gray-800/80">
+            <span class="text-rose-400 font-semibold flex items-center mb-2">
+              <i class="fa-solid fa-flag-checkered mr-1.5"></i>目标终点 (X, Y, Z)
+            </span>
+            <div class="grid grid-cols-3 gap-1">
+              <input id="goal-x" type="number" step="0.5" value="6.0" class="px-2 py-1 rounded border text-center" title="X">
+              <input id="goal-y" type="number" step="0.5" value="0.0" class="px-2 py-1 rounded border text-center" title="Y">
+              <input id="goal-z" type="number" step="0.1" value="0.0" class="px-2 py-1 rounded border text-center" title="Z">
+            </div>
+          </div>
+          <div class="bg-gray-900/60 p-3 rounded-lg border border-gray-800/80">
+            <span class="text-amber-400 font-semibold flex items-center mb-2">
+              <i class="fa-solid fa-layer-group mr-1.5"></i>楼层与跨度
+            </span>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[10px] text-gray-500">总楼层数</label>
+                <input id="floor-count" type="number" value="1" class="w-full px-2 py-1 rounded border text-center">
+              </div>
+              <div>
+                <label class="text-[10px] text-gray-500">垂直落差 (m)</label>
+                <input id="height-gain" type="number" step="0.1" value="0.0" class="w-full px-2 py-1 rounded border text-center">
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 障碍物标注（带一键快捷模板库） -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-cubes text-amber-400"></i>
+            <h2 class="text-sm font-semibold text-white">初始障碍物标注 (免卷尺测距 · 常见模板快速添加)</h2>
+          </div>
+        </div>
+
+        <!-- 现场免测距提示 -->
+        <div class="mt-3 p-3 rounded-lg bg-sky-950/30 border border-sky-800/50 text-xs text-sky-300 flex items-start space-x-2">
+          <i class="fa-solid fa-circle-info text-sky-400 mt-0.5"></i>
+          <div>
+            <span class="font-semibold text-sky-200">免卷尺提示：</span>现场无需精确丈量厘米！你只需要点击下方模板添加障碍物（比如“纸箱”），选择大概相对位置（如“正前方2米”）。离线回放时，<strong>PCT 算法会自动根据录包中的 4D 激光雷达高密点云自动吸附贴合真实轮廓</strong>。
+          </div>
+        </div>
+
+        <!-- 常用障碍物一键模板库 -->
+        <div class="mt-4">
+          <span class="text-xs text-gray-400 font-medium block mb-2"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>点击一键添加常见模板：</span>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <button onclick="addPresetObstacle('box')" class="p-2 rounded-lg bg-gray-900 border border-gray-800 hover:border-amber-500/50 hover:bg-gray-850 flex items-center space-x-2 transition text-left">
+              <span class="text-xl">📦</span>
+              <div>
+                <div class="font-medium text-gray-200">快递纸箱/杂物</div>
+                <div class="text-[10px] text-gray-500">0.5m x 0.5m 方体</div>
+              </div>
+            </button>
+            <button onclick="addPresetObstacle('cylinder')" class="p-2 rounded-lg bg-gray-900 border border-gray-800 hover:border-amber-500/50 hover:bg-gray-850 flex items-center space-x-2 transition text-left">
+              <span class="text-xl">🏛️</span>
+              <div>
+                <div class="font-medium text-gray-200">承重立柱/圆柱</div>
+                <div class="text-[10px] text-gray-500">直立圆柱/柱桩</div>
+              </div>
+            </button>
+            <button onclick="addPresetObstacle('trash')" class="p-2 rounded-lg bg-gray-900 border border-gray-800 hover:border-amber-500/50 hover:bg-gray-850 flex items-center space-x-2 transition text-left">
+              <span class="text-xl">🗑️</span>
+              <div>
+                <div class="font-medium text-gray-200">走廊垃圾桶</div>
+                <div class="text-[10px] text-gray-500">高度约 0.8m</div>
+              </div>
+            </button>
+            <button onclick="addPresetObstacle('cone')" class="p-2 rounded-lg bg-gray-900 border border-gray-800 hover:border-amber-500/50 hover:bg-gray-850 flex items-center space-x-2 transition text-left">
+              <span class="text-xl">🚧</span>
+              <div>
+                <div class="font-medium text-gray-200">警戒锥/矮桩</div>
+                <div class="text-[10px] text-gray-500">锥形/隔离矮柱</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 障碍物列表与 2D 鸟瞰视口 -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 mt-5 pt-4 border-t border-gray-800">
+          <!-- 障碍物卡片列表 -->
+          <div class="md:col-span-7 space-y-3 max-h-96 overflow-y-auto pr-1" id="obstacles-container">
+            <!-- 动态注入障碍物卡片 -->
+          </div>
+
+          <!-- 2D 鸟瞰投影示意图 -->
+          <div class="md:col-span-5 flex flex-col items-center justify-center bg-gray-950 p-3 rounded-xl border border-gray-800">
+            <div class="w-full flex justify-between items-center text-[11px] text-gray-400 mb-2">
+              <span><i class="fa-solid fa-compass mr-1"></i>2D 平面鸟瞰投影示意</span>
+              <span class="text-gray-500">绿:起 / 红:终 / 橙:障</span>
+            </div>
+            <canvas id="map-canvas" width="280" height="280" class="rounded bg-[#0a0d12] border border-gray-800"></canvas>
+            <div class="text-[10px] text-gray-500 mt-2 text-center">橙色实心框为障碍物，外层虚线为安全避障裕度</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 右侧主栏：机载远程控制与测试执行器 (4 cols) -->
+    <div class="lg:col-span-4 space-y-6">
+
+      <!-- 机器狗远程录包控制台 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-video text-rose-400"></i>
+            <h2 class="text-sm font-semibold text-white">机载录包控制 (Go2 Recorder)</h2>
+          </div>
+          <span class="text-[11px] text-gray-400">SSH 免密直连</span>
+        </div>
+
+        <div class="mt-4 space-y-3 text-xs">
+          <div class="bg-gray-900/80 p-3 rounded-lg border border-gray-800 space-y-1">
+            <div class="flex justify-between">
+              <span class="text-gray-400">机载 IP:</span>
+              <span class="text-sky-400 font-mono cursor-pointer hover:underline" id="info-robot-ip" onclick="changeRobotIp()" title="点击可修改机器狗IP">10.124.83.50</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-400">机载剩余存储:</span>
+              <span class="text-emerald-400 font-medium" id="info-robot-disk">检测中...</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-400">录制范围:</span>
+              <span class="text-gray-300">雷达+IMU+里程计+手柄速度</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-gray-400 mb-1">录制时长</label>
+              <select id="record-duration" class="w-full px-2.5 py-1.5 rounded border text-xs">
+                <option value="60">60 秒自动停</option>
+                <option value="120" selected>120 秒 (推荐)</option>
+                <option value="180">180 秒</option>
+                <option value="0">手动停止</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-gray-400 mb-1">传感器模态</label>
+              <select id="record-camera" class="w-full px-2.5 py-1.5 rounded border text-xs">
+                <option value="0" selected>仅雷达 + IMU + 手柄</option>
+                <option value="1">雷达 + 深度相机 (RGB-D)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="pt-2 flex space-x-2">
+            <button id="btn-start-record" onclick="triggerRecordStart()" class="flex-1 py-2.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-medium text-xs flex items-center justify-center space-x-1 shadow transition">
+              <i class="fa-solid fa-circle-dot"></i>
+              <span>触发机载录制</span>
+            </button>
+            <button id="btn-stop-record" onclick="triggerRecordStop()" class="px-4 py-2.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 border border-gray-700 text-xs flex items-center space-x-1" title="立即停止并存盘">
+              <i class="fa-solid fa-stop text-rose-400"></i>
+              <span>停止</span>
+            </button>
+          </div>
+          <div id="record-banner" class="hidden p-2.5 rounded bg-rose-950/40 border border-rose-800/60 text-[11px] text-rose-300 flex items-center justify-between">
+            <span class="flex items-center"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>机器狗机载正在录制...</span>
+            <span id="record-timer" class="font-mono font-bold">0s</span>
+          </div>
+        </div>
+
+        <!-- 机载历史包快速列表（带删除功能） -->
+        <div class="mt-4 pt-3 border-t border-gray-800">
+          <div class="flex justify-between items-center text-xs mb-2">
+            <span class="text-gray-400"><i class="fa-solid fa-folder-open mr-1"></i>机载 Bags 列表 (点击关联或删除)</span>
+            <button onclick="loadRemoteBags()" class="text-sky-400 hover:underline text-[11px]">刷新</button>
+          </div>
+          <div id="remote-bags-list" class="space-y-1.5 max-h-40 overflow-y-auto pr-1 text-[11px]">
+            <div class="text-gray-500 text-center py-2">点击刷新加载机载包...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 离线算法验证与测试执行器 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-800">
+          <div class="flex items-center space-x-2">
+            <i class="fa-solid fa-bolt text-emerald-400"></i>
+            <h2 class="text-sm font-semibold text-white">离线测试与规划验证</h2>
+          </div>
+          <span class="text-[11px] text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60">Humble 就绪</span>
+        </div>
+
+        <div class="mt-4 space-y-3 text-xs">
+          <div class="space-y-2">
+            <button onclick="runAstarTest('building')" class="w-full py-2 px-3 rounded bg-gray-800 hover:bg-gray-700 text-left border border-gray-700 flex items-center justify-between transition">
+              <div>
+                <div class="font-medium text-gray-200">1. 测试 Building 跨层 A* 规划</div>
+                <div class="text-[10px] text-gray-500">13.5m高差 8层 Tomogram 离线验证</div>
+              </div>
+              <i class="fa-solid fa-play text-gray-400"></i>
+            </button>
+            <button onclick="runAstarTest('plaza')" class="w-full py-2 px-3 rounded bg-gray-800 hover:bg-gray-700 text-left border border-gray-700 flex items-center justify-between transition">
+              <div>
+                <div class="font-medium text-gray-200">2. 测试 Plaza 障碍场 A* 规划</div>
+                <div class="text-[10px] text-gray-500">37m长距离 离散立柱避障验证</div>
+              </div>
+              <i class="fa-solid fa-play text-gray-400"></i>
+            </button>
+            <button onclick="runJointVerification()" class="w-full py-2.5 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium border border-emerald-500/50 flex items-center justify-between shadow transition">
+              <div>
+                <div class="font-semibold">3. 运行 PCT + SCAN 联合闭环验证</div>
+                <div class="text-[10px] text-emerald-100">生成全局路径 + 动态滚动 B-spline 轨迹 (#1~#8)</div>
+              </div>
+              <i class="fa-solid fa-rocket"></i>
+            </button>
+          </div>
+
+          <!-- 测试输出控制台 -->
+          <div class="mt-3">
+            <div class="flex justify-between items-center text-[11px] text-gray-400 mb-1">
+              <span><i class="fa-solid fa-terminal mr-1"></i>测试执行日志</span>
+              <button onclick="clearConsole()" class="text-gray-500 hover:text-gray-300">清空</button>
+            </div>
+            <pre id="test-console" class="w-full h-36 bg-[#0a0d12] p-2.5 rounded-lg border border-gray-800 text-[11px] font-mono text-gray-300 overflow-y-auto whitespace-pre-wrap">等待执行任务...</pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景模板库切换 -->
+      <div class="card p-4">
+        <div class="flex items-center justify-between text-xs mb-2">
+          <span class="text-gray-400 font-medium"><i class="fa-solid fa-list-check mr-1"></i>已保存的场景模板库</span>
+        </div>
+        <div id="scenes-library" class="space-y-2 text-xs max-h-48 overflow-y-auto pr-1">
+          <!-- 动态注入场景卡片 -->
+        </div>
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- 主体内容: 2. 真实雷达与避障规划视图 -->
+  <main id="view-navigation" class="flex-1 max-w-7xl w-full mx-auto p-6 hidden space-y-6">
+    <!-- 顶部功能模式切换 + 实机选点/录包控制条 -->
+    <div class="card p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 border-l-4 border-l-emerald-500">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center space-x-1 bg-gray-900 p-1 rounded-xl border border-gray-800 text-xs">
+          <button id="submode-btn-live" onclick="setNavSubMode('live')" class="px-3 py-1.5 rounded-lg font-medium bg-emerald-600 text-white shadow flex items-center space-x-1.5 transition">
+            <i class="fa-solid fa-crosshairs"></i>
+            <span>实机选点导航 (Live)</span>
+          </button>
+          <button id="submode-btn-replay" onclick="setNavSubMode('replay')" class="px-3 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition">
+            <i class="fa-solid fa-film"></i>
+            <span>包回放与训练 (Replay)</span>
+          </button>
+        </div>
+        <span id="live-nav-badge" class="px-2.5 py-1 rounded-full text-[11px] bg-gray-800 text-gray-300 border border-gray-700 font-mono">检测实机状态...</span>
+      </div>
+
+      <!-- 实时模式专属：勾选自动录包 + 急停 + 居中 -->
+      <div id="live-controls-bar" class="flex flex-wrap items-center gap-2.5 text-xs">
+        <label class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-gray-900 border border-gray-700 hover:border-sky-500/60 cursor-pointer select-none">
+          <input type="checkbox" id="chk-live-record" checked onchange="toggleLiveAutoRecord(this.checked)" class="rounded text-rose-500">
+          <span class="text-gray-200 font-medium">每次导航自动录包</span>
+        </label>
+        <button onclick="centerLiveView()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 flex items-center space-x-1 transition" title="居中跟随机器狗">
+          <i class="fa-solid fa-location-crosshairs text-sky-400"></i>
+          <span>居中</span>
+        </button>
+        <button onclick="clearLiveMap()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-amber-900/50 text-amber-200 border border-amber-700/60 flex items-center space-x-1 transition" title="清空当前累积红绿色地图残影，重新干净建图">
+          <i class="fa-solid fa-broom text-amber-400"></i>
+          <span>清空地图</span>
+        </button>
+        <button onclick="cancelLiveNav()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold shadow-lg shadow-rose-900/40 flex items-center space-x-1.5 transition" title="立即停止规划并清零速度，不锁死位置，方便继续遥控">
+          <i class="fa-solid fa-ban"></i>
+          <span>取消导航(停狗)</span>
+        </button>
+      </div>
+
+      <!-- 回放模式专属：离线 Tomogram 切换 + 一键调优 -->
+      <div id="replay-controls-bar" class="hidden flex-wrap items-center gap-2.5 text-xs">
+        <div class="flex items-center space-x-1.5">
+          <span class="text-gray-400 text-[11px]">离线地图:</span>
+          <select id="nav-select-map" onchange="onNavMapChange()" class="px-2.5 py-1.5 rounded-lg bg-gray-900 border border-gray-700 text-gray-200 text-xs">
+            <option value="real_world_tomogram.pickle">real_world_tomogram.pickle</option>
+          </select>
+        </div>
+        <button onclick="loadRealWorldNavData()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 flex items-center space-x-1 transition">
+          <i class="fa-solid fa-arrows-rotate"></i>
+          <span>刷新</span>
+        </button>
+        <button id="btn-run-tune" onclick="triggerNavTuning()" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium flex items-center space-x-1.5 transition">
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+          <span>Tomogram单图调优</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 核心指标对比看板卡片 (仅回放模式展开，避免实机页冗余) -->
+    <div id="replay-metrics-row" class="hidden grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+      <div class="card p-4 bg-gray-900/60 border border-gray-800">
+        <div class="flex items-center justify-between text-gray-400 mb-1">
+          <span>路径总长度</span>
+          <i class="fa-solid fa-route text-sky-400"></i>
+        </div>
+        <div class="flex items-baseline space-x-2">
+          <span id="metric-opt-len" class="text-xl font-bold text-white">-- m</span>
+          <span id="metric-len-diff" class="text-[11px] font-medium text-emerald-400">--</span>
+        </div>
+        <div class="text-[10px] text-gray-500 mt-1">人类遥控真值: <span id="metric-human-len">-- m</span></div>
+      </div>
+
+      <div class="card p-4 bg-gray-900/60 border border-gray-800">
+        <div class="flex items-center justify-between text-gray-400 mb-1">
+          <span>轨迹平滑度 (Jerk 改善)</span>
+          <i class="fa-solid fa-chart-line text-emerald-400"></i>
+        </div>
+        <div class="flex items-baseline space-x-2">
+          <span id="metric-jerk-pct" class="text-xl font-bold text-emerald-400">--%</span>
+          <span class="text-[10px] text-gray-400">平滑提升</span>
+        </div>
+        <div class="text-[10px] text-gray-500 mt-1">彻底滤除手柄抖动与转弯微晃</div>
+      </div>
+
+      <div class="card p-4 bg-gray-900/60 border border-gray-800">
+        <div class="flex items-center justify-between text-gray-400 mb-1">
+          <span>与人类路线吻合度 (DTW)</span>
+          <i class="fa-solid fa-code-compare text-indigo-400"></i>
+        </div>
+        <div class="flex items-baseline space-x-2">
+          <span id="metric-dtw" class="text-xl font-bold text-indigo-300">-- m</span>
+          <span class="text-[10px] text-gray-400">平均横向偏差</span>
+        </div>
+        <div class="text-[10px] text-gray-500 mt-1">高度贴近人类专家走廊走法</div>
+      </div>
+
+      <div class="card p-4 bg-gray-900/60 border border-gray-800">
+        <div class="flex items-center justify-between text-gray-400 mb-1">
+          <span>A* 搜索与优化耗时</span>
+          <i class="fa-solid fa-bolt text-amber-400"></i>
+        </div>
+        <div class="flex items-baseline space-x-2">
+          <span id="metric-plan-time" class="text-xl font-bold text-amber-300">-- ms</span>
+          <span class="text-[10px] text-gray-400">毫秒级</span>
+        </div>
+        <div class="text-[10px] text-gray-500 mt-1">高频滚动重规划实时性充裕</div>
+      </div>
+    </div>
+
+    <!-- 主视口网格：左边交互式 Canvas，右边高清评测对比图与调优参数 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- 左栏：交互式雷达与通行代价图 Canvas (7 cols) -->
+      <div class="lg:col-span-7 card p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-gray-800 pb-3 gap-2">
+          <div class="flex items-center space-x-2 text-xs">
+            <i class="fa-solid fa-layer-group text-sky-400"></i>
+            <h3 class="font-semibold text-white">断层通行代价图与雷达俯视图</h3>
+            <span id="active-layer-tag" class="px-1.5 py-0.5 rounded text-[10px] bg-sky-950 text-sky-300 border border-sky-800 font-mono">Layer 0 (地面)</span>
+          </div>
+          <!-- 图层切换与图例 -->
+          <div class="flex items-center space-x-3 text-[11px]">
+            <label class="flex items-center space-x-1 cursor-pointer text-gray-300">
+              <input type="checkbox" id="layer-chk-lidar" checked onchange="drawNavCanvas()" class="rounded text-sky-500">
+              <span>雷达点</span>
+            </label>
+            <label class="flex items-center space-x-1 cursor-pointer text-gray-300">
+              <input type="checkbox" id="layer-chk-costmap" checked onchange="drawNavCanvas()" class="rounded text-sky-500">
+              <span>通行代价</span>
+            </label>
+            <label class="flex items-center space-x-1 cursor-pointer text-blue-400">
+              <input type="checkbox" id="layer-chk-human" checked onchange="drawNavCanvas()" class="rounded text-blue-500">
+              <span>人类真值(蓝)</span>
+            </label>
+            <label class="flex items-center space-x-1 cursor-pointer text-emerald-400">
+              <input type="checkbox" id="layer-chk-opt" checked onchange="drawNavCanvas()" class="rounded text-emerald-500">
+              <span>AI规划(绿)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 多层断层图选择器按钮条 (回放离线 Tomogram 时显示) -->
+        <div id="replay-layer-bar" class="hidden flex items-center space-x-2 text-xs bg-gray-900/90 p-2 rounded-lg border border-gray-800">
+          <span class="text-gray-400 text-[11px] font-medium flex items-center space-x-1">
+            <i class="fa-solid fa-bars-staggered text-sky-400 mr-1"></i>切片断层:
+          </span>
+          <div id="nav-layer-buttons" class="flex flex-wrap items-center gap-1.5">
+            <button class="px-2.5 py-1 rounded text-[11px] font-mono bg-sky-600 text-white shadow">Layer 0 (地面 0.2~0.6m)</button>
+          </div>
+        </div>
+
+        <!-- 实机模式操作提示栏 -->
+        <div id="live-hint-bar" class="flex items-center justify-between text-[11px] bg-sky-950/30 text-sky-200 px-3 py-1.5 rounded-lg border border-sky-900/60">
+          <span><i class="fa-solid fa-mouse-pointer mr-1.5 text-sky-400"></i><strong>左键点击或拖拽画布</strong>直接发布目标点导航 · 滚轮缩放 · 右键拖拽平移</span>
+          <span id="live-cursor-coord" class="font-mono text-gray-400">X: --, Y: --</span>
+        </div>
+
+        <div class="relative flex justify-center bg-[#070a0f] rounded-xl border border-gray-800 overflow-hidden p-2">
+          <canvas id="nav-canvas" width="620" height="520" class="rounded max-w-full cursor-crosshair select-none"></canvas>
+          <div id="nav-canvas-loading" class="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center text-xs text-sky-300 hidden">
+            <i class="fa-solid fa-spinner fa-spin mr-2 text-base"></i>加载雷达与代价图数据...
+          </div>
+        </div>
+
+        <!-- 实机/回放共用控制台与实时 HUD -->
+        <div class="p-3.5 rounded-xl bg-gray-950/90 border border-emerald-900/50 shadow-lg space-y-3">
+          <!-- 回放控制区 (仅 Replay 模式显示) -->
+          <div id="replay-playback-panel" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-800/80">
+              <div class="flex items-center space-x-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <h4 class="text-xs font-semibold text-white flex items-center">
+                  <i class="fa-solid fa-play-circle text-emerald-400 mr-1.5"></i>数据包动态回放与轨迹复盘
+                </h4>
+                <span id="replay-status-badge" class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800">已就绪</span>
+              </div>
+              <div class="flex items-center space-x-2 text-xs">
+                <span class="text-gray-400 text-[11px]">选择包:</span>
+                <select id="replay-bag-select" onchange="onReplayBagChanged()" class="bg-gray-900 text-gray-200 border border-gray-700 rounded px-2 py-1 text-[11px] focus:outline-none focus:border-emerald-500 max-w-[260px]">
+                  <option value="">正在检测本地实录包...</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex items-center space-x-3">
+              <button id="btn-replay-play" onclick="toggleReplayPlay()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs flex items-center space-x-1.5 shadow-md shadow-emerald-900/40 transition">
+                <i id="btn-replay-play-icon" class="fa-solid fa-play"></i>
+                <span id="btn-replay-play-text">播放</span>
+              </button>
+              <button onclick="resetReplay()" class="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs flex items-center space-x-1 transition" title="从头播放">
+                <i class="fa-solid fa-rotate-left"></i>
+              </button>
+              <div class="flex-1 flex items-center space-x-2">
+                <input type="range" id="replay-slider" min="0" max="100" value="0" step="0.1" oninput="onReplaySliderInput(this.value)" class="w-full accent-emerald-500 cursor-pointer h-1.5 bg-gray-800 rounded-lg">
+                <span id="replay-time-label" class="font-mono text-[11px] text-gray-300 whitespace-nowrap min-w-[76px]">00:00 / 00:00</span>
+              </div>
+              <div class="flex items-center rounded-lg bg-gray-900 border border-gray-800 p-0.5 text-[10px]">
+                <button class="replay-speed-btn px-1.5 py-0.5 rounded text-gray-400 hover:text-white" onclick="setReplaySpeed(0.5, this)">0.5x</button>
+                <button class="replay-speed-btn px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold" onclick="setReplaySpeed(1.0, this)">1x</button>
+                <button class="replay-speed-btn px-1.5 py-0.5 rounded text-gray-400 hover:text-white" onclick="setReplaySpeed(2.0, this)">2x</button>
+                <button class="replay-speed-btn px-1.5 py-0.5 rounded text-gray-400 hover:text-white" onclick="setReplaySpeed(4.0, this)">4x</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- HUD 实时参数仪表盘 -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
+            <div class="p-2 rounded bg-gray-900/90 border border-gray-800">
+              <div class="text-[10px] text-gray-400 mb-0.5 flex items-center justify-between">
+                <span>机器狗位姿 (X, Y, θ)</span>
+                <i class="fa-solid fa-dog text-sky-400"></i>
+              </div>
+              <div id="hud-pose" class="font-mono text-sky-300 font-semibold text-xs">X: --, Y: --</div>
+              <div id="hud-yaw" class="text-[10px] text-gray-500 font-mono">Yaw: --°</div>
+            </div>
+
+            <div class="p-2 rounded bg-gray-900/90 border border-gray-800">
+              <div class="text-[10px] text-gray-400 mb-0.5 flex items-center justify-between">
+                <span>运行速度 (线速/角速)</span>
+                <i class="fa-solid fa-gauge-high text-amber-400"></i>
+              </div>
+              <div id="hud-vel" class="font-mono text-amber-300 font-semibold text-xs">-- m/s</div>
+              <div id="hud-wz" class="text-[10px] text-gray-500 font-mono">角速: -- rad/s</div>
+            </div>
+
+            <div class="p-2 rounded bg-gray-900/90 border border-gray-800">
+              <div class="text-[10px] text-gray-400 mb-0.5 flex items-center justify-between">
+                <span>手柄推杆 (遥控指令)</span>
+                <i class="fa-solid fa-gamepad text-indigo-400"></i>
+              </div>
+              <div id="hud-stick" class="font-mono text-indigo-300 font-semibold text-xs">LX: 0.00, LY: 0.00</div>
+              <div id="hud-stick-r" class="text-[10px] text-gray-500 font-mono">转向: 0.00</div>
+            </div>
+
+            <div class="p-2 rounded bg-gray-900/90 border border-gray-800">
+              <div class="text-[10px] text-gray-400 mb-0.5 flex items-center justify-between">
+                <span>距障碍物间隙</span>
+                <span id="hud-clearance-badge" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              </div>
+              <div id="hud-clearance" class="font-mono text-emerald-400 font-semibold text-xs">-- m</div>
+              <div id="hud-clearance-status" class="text-[10px] text-gray-500">避障裕度安全</div>
+            </div>
+          </div>
+
+          <!-- 规划与诊断日志 / ROS2 广播 -->
+          <div id="live-log-panel" class="pt-2 border-t border-gray-800/80 text-[11px] space-y-1">
+            <div class="flex items-center justify-between text-gray-400">
+              <span><i class="fa-solid fa-terminal text-emerald-400 mr-1"></i>规划器实时日志 (/rosout)</span>
+              <span id="live-cmd-label" class="font-mono text-gray-300">cmd: 0.00, 0.00, 0.00</span>
+            </div>
+            <pre id="live-log-box" class="bg-[#070a0f] border border-gray-800 rounded p-2 text-[10px] font-mono text-gray-400 h-16 overflow-y-auto whitespace-pre-wrap">等待实时节点状态...</pre>
+          </div>
+          <div id="replay-ros2-panel" class="hidden flex items-center justify-between pt-1 border-t border-gray-800/80 text-[11px] text-gray-400">
+            <div class="flex items-center space-x-2">
+              <i class="fa-solid fa-tower-broadcast text-sky-400 text-xs"></i>
+              <span>ROS 2 话题广播:</span>
+              <span id="ros2-play-status-pill" class="px-1.5 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400 font-mono">未启动</span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button id="btn-ros2-play" onclick="toggleRos2BagPlay()" class="px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] border border-gray-700 transition">
+                启动 ROS 2 后台广播
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 图例与物理说明 -->
+        <div class="p-3 rounded-lg bg-gray-900/80 border border-gray-800 text-[11px] space-y-2">
+          <div class="flex flex-wrap items-center gap-4 text-gray-300">
+            <div class="flex items-center space-x-1.5">
+              <span class="w-3 h-3 rounded-sm bg-[#10b981]"></span>
+              <span>自由通行地面 (Cost &le; 20)</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="w-3 h-3 rounded-sm bg-[#f59e0b]"></span>
+              <span>安全膨胀缓冲禁区 (Cost 20~49)</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="w-3 h-3 rounded-sm bg-[#e11d48]"></span>
+              <span>桌椅腿/实心障碍物 (Cost 50.0 阻挡)</span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <span class="w-3 h-3 rounded-full bg-cyan-400"></span>
+              <span>4D 激光雷达点云 (LiDAR Points)</span>
+            </div>
+          </div>
+          <p class="text-gray-400 text-[10px] leading-relaxed">
+            <strong>通行规则核查：</strong>四足机器狗身高约 0.40m。对上方为桌面（Z ~ 0.75m）且下方净空 &ge; 0.35m 的通道区域，断层图识别为可穿越走廊；对桌椅脚、实心障碍物（净空不足），严格阻挡并生成膨胀代价缓冲，确保真机行进不蹭墙不撞腿。
+          </p>
+        </div>
+      </div>
+
+      <!-- 右栏：任务记录与闭环训练面板 + 离线分析 (5 cols) -->
+      <div class="lg:col-span-5 space-y-4">
+        <!-- 实机任务自动记录与多包迭代训练卡片 -->
+        <div class="card p-5 space-y-3 border-l-4 border-l-indigo-500">
+          <div class="flex items-center justify-between border-b border-gray-800 pb-3">
+            <div class="flex items-center space-x-2 text-xs">
+              <i class="fa-solid fa-brain text-indigo-400"></i>
+              <h3 class="font-semibold text-white">实机任务录包与迭代训练库</h3>
+            </div>
+            <button onclick="loadMissionsList()" class="text-[11px] text-gray-400 hover:text-white" title="刷新任务库">
+              <i class="fa-solid fa-rotate"></i>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div class="p-2 rounded bg-gray-900 border border-gray-800">
+              <div class="text-[10px] text-gray-400">累计任务包</div>
+              <div id="mission-stat-total" class="font-mono text-base font-bold text-white">0</div>
+            </div>
+            <div class="p-2 rounded bg-gray-900 border border-gray-800">
+              <div class="text-[10px] text-gray-400">成功 / 失败</div>
+              <div id="mission-stat-sf" class="font-mono text-base font-bold text-emerald-400">0 / 0</div>
+            </div>
+            <div class="p-2 rounded bg-gray-900 border border-gray-800">
+              <div class="text-[10px] text-gray-400">离线复现通过率</div>
+              <div id="mission-stat-rate" class="font-mono text-base font-bold text-sky-400">--%</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 text-xs">
+            <button id="btn-mission-train" onclick="runMissionTraining()" class="flex-1 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium flex items-center justify-center space-x-1.5 transition">
+              <i class="fa-solid fa-graduation-cap"></i>
+              <span>基于历史包寻优训练</span>
+            </button>
+            <button onclick="applyMissionParams()" class="py-2 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-medium flex items-center space-x-1 transition" title="将优胜参数热更新并保存为实机配置">
+              <i class="fa-solid fa-bolt"></i>
+              <span>应用实机</span>
+            </button>
+            <button onclick="exportMissionDataset()" class="py-2 px-2.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 flex items-center space-x-1 transition" title="导出 NPZ 训练集">
+              <i class="fa-solid fa-file-export"></i>
+            </button>
+          </div>
+
+          <!-- 寻优结果对比 -->
+          <div id="mission-train-results" class="hidden p-2.5 rounded-lg bg-gray-950 border border-indigo-900/60 text-[11px] space-y-1.5"></div>
+
+          <!-- 历史导航任务包列表 -->
+          <div>
+            <div class="text-[11px] text-gray-400 mb-1.5 flex justify-between">
+              <span>每次选点导航记录（点击可回放失败瞬间）</span>
+            </div>
+            <div id="missions-list" class="space-y-1.5 max-h-64 overflow-y-auto pr-1 text-xs">
+              <div class="text-gray-500 text-center py-4">暂无实机任务包，请在左侧勾选“自动录包”并点击画布下发目标</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 离线 Tomogram 对比与调优 (仅 Replay 模式展示) -->
+        <div id="replay-extra-cards" class="hidden space-y-4">
+        <!-- 轨迹对比与评测图 -->
+        <div class="card p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-gray-800 pb-3">
+            <div class="flex items-center space-x-2 text-xs">
+              <i class="fa-solid fa-image text-emerald-400"></i>
+              <h3 class="font-semibold text-white">实录轨迹对比曲线分析图</h3>
+            </div>
+            <a href="/api/navigation/comparison_plot" target="_blank" class="text-[11px] text-sky-400 hover:underline">
+              <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>查看高清大图
+            </a>
+          </div>
+
+          <div class="rounded-xl overflow-hidden border border-gray-800 bg-[#070a0f]">
+            <img id="nav-comparison-img" src="/api/navigation/comparison_plot" alt="实测轨迹对比" class="w-full h-auto object-cover">
+          </div>
+          <div class="text-[10px] text-gray-500">
+            包含 2D XY 路线投影对齐、X/Y 坐标时序演化跟踪与切向速度曲线对比。
+          </div>
+        </div>
+
+        <!-- 调优冠军参数卡片 -->
+        <div class="card p-5 space-y-3">
+          <div class="flex items-center justify-between border-b border-gray-800 pb-3">
+            <div class="flex items-center space-x-2 text-xs">
+              <i class="fa-solid fa-trophy text-amber-400"></i>
+              <h3 class="font-semibold text-white">AI 超参数调优优胜配置</h3>
+            </div>
+            <span id="champion-badge" class="px-2 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">冠军配置</span>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <div class="flex justify-between p-2 rounded bg-gray-900/60 border border-gray-800">
+              <span class="text-gray-400">避障期望裕度 (preferred_clearance)</span>
+              <span id="param-clearance" class="font-mono text-emerald-400 font-medium">0.50 m</span>
+            </div>
+            <div class="flex justify-between p-2 rounded bg-gray-900/60 border border-gray-800">
+              <span class="text-gray-400">避障惩罚权重 (clearance_cost)</span>
+              <span id="param-cost" class="font-mono text-sky-400 font-medium">20.0</span>
+            </div>
+            <div class="flex justify-between p-2 rounded bg-gray-900/60 border border-gray-800">
+              <span class="text-gray-400">步长权重 (step_weight)</span>
+              <span id="param-step" class="font-mono text-indigo-300 font-medium">1.0</span>
+            </div>
+            <div class="flex justify-between p-2 rounded bg-gray-900/60 border border-gray-800">
+              <span class="text-gray-400">安全通过裕度 (min_clearance)</span>
+              <span id="param-min-clr" class="font-mono text-teal-300 font-medium">0.10 m</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 一键交互式自定参数规划测试卡片 -->
+        <div class="card p-5 space-y-3 border-l-4 border-l-sky-500">
+          <div class="flex items-center justify-between border-b border-gray-800 pb-2">
+            <div class="flex items-center space-x-2 text-xs">
+              <i class="fa-solid fa-sliders text-sky-400"></i>
+              <h3 class="font-semibold text-white">一键交互规划与避障验证</h3>
+            </div>
+            <span class="text-[10px] text-gray-400 font-mono">On-Demand A*</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div>
+              <span class="text-gray-400 text-[10px]">期望裕度(m)</span>
+              <input type="number" step="0.05" id="custom-clearance" value="0.42" class="w-full px-2 py-1 rounded bg-gray-900 border border-gray-700 text-xs text-white">
+            </div>
+            <div>
+              <span class="text-gray-400 text-[10px]">避障惩罚权重</span>
+              <input type="number" step="1.0" id="custom-cost" value="18.5" class="w-full px-2 py-1 rounded bg-gray-900 border border-gray-700 text-xs text-white">
+            </div>
+            <div>
+              <span class="text-gray-400 text-[10px]">步长代价权重</span>
+              <input type="number" step="0.05" id="custom-step" value="1.05" class="w-full px-2 py-1 rounded bg-gray-900 border border-gray-700 text-xs text-white">
+            </div>
+          </div>
+          <button id="btn-custom-plan" onclick="triggerCustomPlan()" class="w-full py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium shadow flex items-center justify-center space-x-1.5 transition">
+            <i class="fa-solid fa-play"></i>
+            <span>立即规划并在雷达地图上查看</span>
+          </button>
+        </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+
+  <script>
+    let currentScene = {
+      id: "corridor_test_" + Math.floor(Date.now() / 1000),
+      name: "走廊前方障碍避障测试",
+      bag_name: "",
+      scenario_type: "corridor",
+      description: "房间走廊，正前方约2米有障碍物，旁边可通行区域略窄",
+      start_point: { x: 0.0, y: 0.0, z: 0.0 },
+      goal_point: { x: 6.0, y: 0.0, z: 0.0 },
+      floor_count: 1,
+      height_gain: 0.0,
+      obstacles: [
+        {
+          name: "快递纸箱",
+          type: "box",
+          x: 2.0, y: 0.0, z: 0.0,
+          length: 0.5, width: 0.5, height: 0.6,
+          clearance: 0.4,
+          rough_desc: "正前方约2米"
+        }
+      ]
+    };
+
+    let recordTimerInterval = null;
+    let recordStartTime = 0;
+
+    window.onload = function() {
+      refreshStatus();
+      loadScenesList();
+      renderSceneForm(currentScene);
+      render2DMap();
+      loadRemoteBags();
+
+      // 默认切换到真实雷达与避障规划回放视图，方便用户无需连接机器狗即可离线体验
+      if (window.location.hash === "#annotation") {
+        switchMainTab("annotation");
+      } else {
+        switchMainTab("navigation");
+      }
+    };
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        const pill = document.getElementById("robot-status-pill");
+        const text = document.getElementById("robot-status-text");
+        const disk = document.getElementById("info-robot-disk");
+        const ip = document.getElementById("info-robot-ip");
+        ip.innerText = data.robot_ip;
+
+        if (data.online) {
+          pill.className = "flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-950/70 text-emerald-300 border border-emerald-800";
+          text.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse mr-1"></span>机器狗在线 (${data.robot_ip})`;
+          disk.innerText = data.remote_disk;
+
+          // 同步录制状态
+          if (data.is_recording) {
+            document.getElementById("record-banner").classList.remove("hidden");
+          } else if (!recordTimerInterval) {
+            document.getElementById("record-banner").classList.add("hidden");
+          }
+        } else {
+          pill.className = "flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-950/70 text-amber-300 border border-amber-800";
+          text.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 mr-1"></span>机器狗离线 (本地离线回放与规划可用)`;
+          disk.innerText = "本地离线模式";
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function loadRemoteBags() {
+      const container = document.getElementById("remote-bags-list");
+      container.innerHTML = `<div class="text-gray-500 text-center py-2"><i class="fa-solid fa-spinner fa-spin mr-1"></i>查询中...</div>`;
+      try {
+        const res = await fetch("/api/remote/bags");
+        const data = await res.json();
+        if (data.bags && data.bags.length > 0) {
+          container.innerHTML = data.bags.map(b => `
+            <div class="p-2 rounded bg-gray-900 border border-gray-800 flex items-center justify-between hover:border-gray-700 transition">
+              <div class="truncate mr-2">
+                <div class="font-mono text-gray-200 truncate cursor-pointer hover:text-sky-400" onclick="attachBag('${b.name}')" title="点击关联此包">${b.name}</div>
+                <div class="text-[10px] text-gray-500">${b.date}</div>
+              </div>
+              <div class="flex items-center space-x-1 flex-shrink-0">
+                <button onclick="attachBag('${b.name}')" class="px-2 py-0.5 rounded bg-sky-950 text-[10px] text-sky-400 border border-sky-800 hover:bg-sky-900" title="关联到当前场景">关联</button>
+                <button onclick="deleteBag('${b.name}')" class="px-2 py-0.5 rounded bg-rose-950 text-[10px] text-rose-400 border border-rose-900 hover:bg-rose-900" title="删除该包"><i class="fa-solid fa-trash-can"></i></button>
+              </div>
+            </div>
+          `).join("");
+        } else {
+          container.innerHTML = `<div class="text-gray-500 text-center py-2">暂无已录制的数据包</div>`;
+        }
+      } catch (e) {
+        container.innerHTML = `<div class="text-rose-400 text-center py-2">查询失败</div>`;
+      }
+    }
+
+    async function deleteBag(bagName) {
+      if (!confirm(`确定彻底删除机器狗机载数据包:\n${bagName}？\n此操作不可撤销！`)) {
+        return;
+      }
+      try {
+        const res = await fetch(`/api/remote/bags/${bagName}`, { method: "DELETE" });
+        const data = await res.json();
+        if (res.ok) {
+          appendConsole(`[清理] ${data.message}`);
+          loadRemoteBags();
+          refreshStatus();
+        } else {
+          alert("删除失败: " + data.detail);
+        }
+      } catch (e) {
+        alert("删除请求异常: " + e);
+      }
+    }
+
+    function attachBag(bagName) {
+      document.getElementById("scene-bag").value = bagName;
+      currentScene.bag_name = bagName;
+      appendConsole(`[关联] 已将机载包 ${bagName} 关联至场景标注！`);
+    }
+
+    // 录包触发
+    async function triggerRecordStart() {
+      const dur = parseInt(document.getElementById("record-duration").value);
+      const cam = document.getElementById("record-camera").value === "1";
+      try {
+        const res = await fetch("/api/remote/record/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ duration: dur, with_camera: cam })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          document.getElementById("record-banner").classList.remove("hidden");
+          recordStartTime = Date.now();
+          clearInterval(recordTimerInterval);
+          recordTimerInterval = setInterval(() => {
+            const sec = Math.floor((Date.now() - recordStartTime) / 1000);
+            document.getElementById("record-timer").innerText = sec + "s";
+            if (dur > 0 && sec >= dur) {
+              clearInterval(recordTimerInterval);
+              recordTimerInterval = null;
+              document.getElementById("record-banner").classList.add("hidden");
+              setTimeout(loadRemoteBags, 2000);
+            }
+          }, 1000);
+          appendConsole(`[录包] 已在机器狗机载成功触发录包程序 (${dur}s)`);
+        } else {
+          alert("启动失败: " + data.detail);
+        }
+      } catch (e) {
+        alert("请求异常: " + e);
+      }
+    }
+
+    async function triggerRecordStop() {
+      try {
+        const res = await fetch("/api/remote/record/stop", { method: "POST" });
+        clearInterval(recordTimerInterval);
+        recordTimerInterval = null;
+        document.getElementById("record-banner").classList.add("hidden");
+        appendConsole(`[录包] 已停止机载录包并存盘。`);
+        setTimeout(loadRemoteBags, 2000);
+        setTimeout(refreshStatus, 2000);
+      } catch (e) {
+        alert("停止异常: " + e);
+      }
+    }
+
+    // 一键添加预设模板
+    function addPresetObstacle(type) {
+      let obs = {
+        name: "新障碍物",
+        type: "box",
+        x: 2.0, y: 0.0, z: 0.0,
+        length: 0.5, width: 0.5, height: 0.6,
+        clearance: 0.4,
+        rough_desc: "正前方约2米"
+      };
+
+      if (type === 'box') {
+        obs = { name: "快递纸箱", type: "box", x: 2.0, y: 0.0, z: 0.0, length: 0.5, width: 0.5, height: 0.6, clearance: 0.35, rough_desc: "正前方约2米" };
+      } else if (type === 'cylinder') {
+        obs = { name: "承重立柱", type: "cylinder", x: 3.0, y: 0.8, z: 0.0, length: 0.4, width: 0.4, height: 2.5, clearance: 0.4, rough_desc: "前方偏右约3米" };
+      } else if (type === 'trash') {
+        obs = { name: "走廊垃圾桶", type: "cylinder", x: 2.5, y: -0.6, z: 0.0, length: 0.35, width: 0.35, height: 0.8, clearance: 0.3, rough_desc: "前方偏左约2.5米" };
+      } else if (type === 'cone') {
+        obs = { name: "警戒路锥", type: "cylinder", x: 1.5, y: 0.0, z: 0.0, length: 0.3, width: 0.3, height: 0.7, clearance: 0.3, rough_desc: "正前方约1.5米" };
+      }
+
+      currentScene.obstacles.push(obs);
+      renderObstaclesList();
+      render2DMap();
+      appendConsole(`[模板] 已一键添加【${obs.name}】（自动设定大概尺寸与安全间距）`);
+    }
+
+    // 快捷调整大概相对位置
+    function setRoughDistance(idx, relDist) {
+      if (relDist === 'front_1m') { currentScene.obstacles[idx].x = 1.0; currentScene.obstacles[idx].y = 0.0; }
+      else if (relDist === 'front_2m') { currentScene.obstacles[idx].x = 2.0; currentScene.obstacles[idx].y = 0.0; }
+      else if (relDist === 'front_3m') { currentScene.obstacles[idx].x = 3.5; currentScene.obstacles[idx].y = 0.0; }
+      else if (relDist === 'left_2m') { currentScene.obstacles[idx].x = 2.0; currentScene.obstacles[idx].y = -0.8; }
+      else if (relDist === 'right_2m') { currentScene.obstacles[idx].x = 2.0; currentScene.obstacles[idx].y = 0.8; }
+      renderObstaclesList();
+      render2DMap();
+    }
+
+    // 渲染场景表单
+    function renderSceneForm(sc) {
+      document.getElementById("scene-id").value = sc.id || "";
+      document.getElementById("scene-name").value = sc.name || "";
+      document.getElementById("scene-bag").value = sc.bag_name || "";
+      document.getElementById("scene-type").value = sc.scenario_type || "corridor";
+      document.getElementById("scene-desc").value = sc.description || "";
+
+      document.getElementById("start-x").value = sc.start_point.x;
+      document.getElementById("start-y").value = sc.start_point.y;
+      document.getElementById("start-z").value = sc.start_point.z;
+
+      document.getElementById("goal-x").value = sc.goal_point.x;
+      document.getElementById("goal-y").value = sc.goal_point.y;
+      document.getElementById("goal-z").value = sc.goal_point.z;
+
+      document.getElementById("floor-count").value = sc.floor_count || 1;
+      document.getElementById("height-gain").value = sc.height_gain || 0.0;
+
+      renderObstaclesList();
+      render2DMap();
+    }
+
+    // 渲染障碍物列表
+    function renderObstaclesList() {
+      const container = document.getElementById("obstacles-container");
+      if (!currentScene.obstacles || currentScene.obstacles.length === 0) {
+        container.innerHTML = `<div class="text-gray-500 text-center py-6 border border-dashed border-gray-800 rounded-lg">暂无初始障碍物，请点击上方常用模板一键添加</div>`;
+        return;
+      }
+      container.innerHTML = currentScene.obstacles.map((obs, idx) => `
+        <div class="bg-gray-900/90 p-3 rounded-lg border border-gray-800 space-y-2 text-xs hover:border-gray-700 transition">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-5 h-5 rounded bg-amber-500/20 text-amber-400 font-bold flex items-center justify-center text-[10px]">${idx + 1}</span>
+              <input type="text" value="${obs.name}" onchange="updateObs(${idx}, 'name', this.value)" class="px-2 py-0.5 rounded border font-medium text-xs w-28" placeholder="障碍物名称">
+              <select onchange="updateObs(${idx}, 'type', this.value)" class="px-2 py-0.5 rounded border text-[11px]">
+                <option value="box" ${obs.type === 'box' ? 'selected' : ''}>方箱</option>
+                <option value="cylinder" ${obs.type === 'cylinder' ? 'selected' : ''}>立柱</option>
+              </select>
+            </div>
+            <button onclick="removeObstacle(${idx})" class="text-rose-400 hover:text-rose-300 p-1" title="删除"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+
+          <!-- 快速大概距离选择按钮 -->
+          <div class="flex items-center space-x-1.5 pt-1">
+            <span class="text-[10px] text-gray-500">大概位置:</span>
+            <button onclick="setRoughDistance(${idx}, 'front_1m')" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300">正前1m</button>
+            <button onclick="setRoughDistance(${idx}, 'front_2m')" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300">正前2m</button>
+            <button onclick="setRoughDistance(${idx}, 'left_2m')" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300">偏左2m</button>
+            <button onclick="setRoughDistance(${idx}, 'right_2m')" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300">偏右2m</button>
+            <button onclick="setRoughDistance(${idx}, 'front_3m')" class="px-1.5 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-[10px] text-gray-300">前约3m</button>
+          </div>
+
+          <div class="grid grid-cols-4 gap-2 text-[11px] pt-1">
+            <div>
+              <span class="text-gray-500 text-[10px]">X 坐标 (m)</span>
+              <input type="number" step="0.2" value="${obs.x}" onchange="updateObs(${idx}, 'x', parseFloat(this.value))" class="w-full px-1.5 py-0.5 rounded border text-center">
+            </div>
+            <div>
+              <span class="text-gray-500 text-[10px]">Y 坐标 (m)</span>
+              <input type="number" step="0.2" value="${obs.y}" onchange="updateObs(${idx}, 'y', parseFloat(this.value))" class="w-full px-1.5 py-0.5 rounded border text-center">
+            </div>
+            <div>
+              <span class="text-gray-500 text-[10px]">长宽高 (m)</span>
+              <input type="text" value="${obs.length}x${obs.width}x${obs.height}" readonly class="w-full px-1 py-0.5 rounded border text-center text-gray-400 bg-gray-950">
+            </div>
+            <div>
+              <span class="text-amber-400 text-[10px]">安全裕度 (m)</span>
+              <input type="number" step="0.05" value="${obs.clearance}" onchange="updateObs(${idx}, 'clearance', parseFloat(this.value))" class="w-full px-1.5 py-0.5 rounded border text-center font-mono">
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function removeObstacle(idx) {
+      currentScene.obstacles.splice(idx, 1);
+      renderObstaclesList();
+      render2DMap();
+    }
+
+    function updateObs(idx, key, val) {
+      currentScene.obstacles[idx][key] = val;
+      render2DMap();
+    }
+
+    // 2D 鸟瞰地图绘制 (Canvas)
+    function render2DMap() {
+      const cvs = document.getElementById("map-canvas");
+      const ctx = cvs.getContext("2d");
+      const W = cvs.width, H = cvs.height;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // 网格
+      ctx.strokeStyle = "#1b232f";
+      ctx.lineWidth = 1;
+      const step = 28;
+      for (let x = 0; x <= W; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 0; y <= H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+      const minX = -1, maxX = 9, minY = -4, maxY = 4;
+      function mapX(x) { return ((x - minX) / (maxX - minX)) * W; }
+      function mapY(y) { return H - ((y - minY) / (maxY - minY)) * H; }
+
+      // 绘制起点终点参考连线
+      const sx = mapX(parseFloat(document.getElementById("start-x").value) || 0);
+      const sy = mapY(parseFloat(document.getElementById("start-y").value) || 0);
+      const gx = mapX(parseFloat(document.getElementById("goal-x").value) || 6);
+      const gy = mapY(parseFloat(document.getElementById("goal-y").value) || 0);
+
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#38bdf888";
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(gx, gy); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 绘制障碍物
+      currentScene.obstacles.forEach((obs) => {
+        const ox = mapX(obs.x);
+        const oy = mapY(obs.y);
+        const clrR = (obs.clearance / (maxX - minX)) * W;
+        const w = (obs.length / (maxX - minX)) * W;
+        const h = (obs.width / (maxY - minY)) * H;
+
+        // 安全范围圈
+        ctx.fillStyle = "rgba(245, 158, 11, 0.12)";
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.5)";
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath();
+        ctx.arc(ox, oy, Math.max(w, h)/2 + clrR, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 实体核心
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(ox - w/2, oy - h/2, Math.max(w, 8), Math.max(h, 8));
+
+        // 标签
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "9px sans-serif";
+        ctx.fillText(obs.name, ox - 12, oy - h/2 - 4);
+      });
+
+      // 绘制起点 (绿色)
+      ctx.fillStyle = "#10b981";
+      ctx.beginPath(); ctx.arc(sx, sy, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#34d399";
+      ctx.font = "10px sans-serif";
+      ctx.fillText("Start", sx - 10, sy + 14);
+
+      // 绘制终点 (红色)
+      ctx.fillStyle = "#f43f5e";
+      ctx.beginPath(); ctx.arc(gx, gy, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fb7185";
+      ctx.font = "10px sans-serif";
+      ctx.fillText("Goal", gx - 8, gy + 14);
+    }
+
+    ["start-x", "start-y", "goal-x", "goal-y"].forEach(id => {
+      document.getElementById(id).addEventListener("input", render2DMap);
+    });
+
+    // 保存场景
+    async function saveCurrentScene() {
+      currentScene.id = document.getElementById("scene-id").value.trim();
+      currentScene.name = document.getElementById("scene-name").value.trim();
+      currentScene.bag_name = document.getElementById("scene-bag").value.trim();
+      currentScene.scenario_type = document.getElementById("scene-type").value;
+      currentScene.description = document.getElementById("scene-desc").value.trim();
+
+      currentScene.start_point.x = parseFloat(document.getElementById("start-x").value) || 0;
+      currentScene.start_point.y = parseFloat(document.getElementById("start-y").value) || 0;
+      currentScene.start_point.z = parseFloat(document.getElementById("start-z").value) || 0;
+
+      currentScene.goal_point.x = parseFloat(document.getElementById("goal-x").value) || 0;
+      currentScene.goal_point.y = parseFloat(document.getElementById("goal-y").value) || 0;
+      currentScene.goal_point.z = parseFloat(document.getElementById("goal-z").value) || 0;
+
+      currentScene.floor_count = parseInt(document.getElementById("floor-count").value) || 1;
+      currentScene.height_gain = parseFloat(document.getElementById("height-gain").value) || 0;
+
+      if (!currentScene.id || !currentScene.name) {
+        alert("请填写场景 ID 和 场景名称！");
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/scenes/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(currentScene)
+        });
+        const data = await res.json();
+        alert(`场景标注已成功持久化存盘: ${currentScene.id}.json`);
+        loadScenesList();
+      } catch (e) {
+        alert("保存失败: " + e);
+      }
+    }
+
+    async function loadScenesList() {
+      const container = document.getElementById("scenes-library");
+      try {
+        const res = await fetch("/api/scenes");
+        const data = await res.json();
+        if (data.scenes && data.scenes.length > 0) {
+          container.innerHTML = data.scenes.map(sc => `
+            <div class="p-2.5 rounded-lg bg-gray-900 border border-gray-800 hover:border-sky-500/50 cursor-pointer transition flex items-center justify-between" onclick="loadSceneById('${sc.id}')">
+              <div class="truncate mr-2">
+                <div class="font-medium text-gray-200 truncate">${sc.name}</div>
+                <div class="text-[10px] text-gray-500 font-mono">${sc.id} · ${sc.scenario_type} · ${sc.obstacles ? sc.obstacles.length : 0}个障碍物</div>
+              </div>
+              <i class="fa-solid fa-chevron-right text-gray-600 text-xs"></i>
+            </div>
+          `).join("");
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function loadSceneById(id) {
+      try {
+        const res = await fetch(`/api/scenes/${id}`);
+        const data = await res.json();
+        currentScene = data;
+        renderSceneForm(currentScene);
+        appendConsole(`[场景库] 已切换载入场景: ${data.name} (${data.id})`);
+      } catch (e) {
+        alert("加载失败: " + e);
+      }
+    }
+
+    function newScene() {
+      currentScene = {
+        id: "scene_" + Math.floor(Date.now() / 1000),
+        name: "新建导航测试场景",
+        bag_name: "",
+        scenario_type: "corridor",
+        description: "",
+        start_point: { x: 0.0, y: 0.0, z: 0.0 },
+        goal_point: { x: 6.0, y: 0.0, z: 0.0 },
+        floor_count: 1,
+        height_gain: 0.0,
+        obstacles: []
+      };
+      renderSceneForm(currentScene);
+      appendConsole(`[新建] 场景已重置，请点击模板添加障碍物。`);
+    }
+
+    async function runAstarTest(sceneName) {
+      appendConsole(`\n[执行] 正在启动 ${sceneName} PCT A* 离线验证...`);
+      try {
+        const res = await fetch(`/api/pipeline/run_astar?scene_name=${sceneName}`, { method: "POST" });
+        const data = await res.json();
+        appendConsole(data.output);
+        if (data.success) {
+          appendConsole(`>>> [PASS] ${sceneName} A* 规划验证成功！`);
+        } else {
+          appendConsole(`>>> [FAIL] 规划未通过，请检查日志。`);
+        }
+      } catch (e) {
+        appendConsole("执行异常: " + e);
+      }
+    }
+
+    async function runJointVerification() {
+      appendConsole(`\n[执行] 正在启动 PCT + SCAN 联合闭环动态重规划验证 (收集 8+ B-spline 轨迹)...`);
+      try {
+        const res = await fetch(`/api/pipeline/run_joint_verify`, { method: "POST" });
+        const data = await res.json();
+        appendConsole(data.output);
+        if (data.success) {
+          appendConsole(`>>> [SUCCESS] 联合离线闭环验证通过！全局路径下发与局部避障重规划链路完好！`);
+        } else {
+          appendConsole(`>>> [FAIL] 联合验证失败。`);
+        }
+      } catch (e) {
+        appendConsole("执行异常: " + e);
+      }
+    }
+
+    function appendConsole(text) {
+      const c = document.getElementById("test-console");
+      c.innerText += "\n" + text;
+      c.scrollTop = c.scrollHeight;
+    }
+
+    
+    async function changeRobotIp() {
+      const cur = document.getElementById("info-robot-ip").innerText;
+      const newIp = prompt("请输入机器狗的最新 IP 地址:", cur);
+      if (newIp && newIp.trim() !== "") {
+        await fetch("/api/settings/robot_ip?ip=" + encodeURIComponent(newIp.trim()), { method: "POST" });
+        refreshStatus();
+        loadRemoteBags();
+      }
+    }
+
+    function clearConsole() {
+      document.getElementById("test-console").innerText = "控制台已清空。";
+    }
+
+    // ----------------- 真实雷达与避障规划 (Real-World LiDAR & Planning + Live Nav) -----------------
+    let navDataCache = null;
+    let currentNavLayer = 0;
+    let currentNavMap = "real_world_tomogram.pickle";
+    let navSubMode = "live"; // "live" | "replay"
+    let liveState = null;
+    let livePollTimer = null;
+    let liveMapSeq = -1;
+    let liveCostmapCanvas = null;
+    let replayCostmapCanvas = null;
+    let liveView = { cx: 0.0, cy: 0.0, spanY: 8.0, follow: true };
+    let isAimingGoal = false;
+    let aimStartWorld = null;
+    let aimEndWorld = null;
+    let isPanningCanvas = false;
+    let panLastPx = null;
+    let missionsListCache = [];
+
+    function switchMainTab(tab) {
+      const viewAnno = document.getElementById("view-annotation");
+      const viewNav = document.getElementById("view-navigation");
+      const btnAnno = document.getElementById("tab-btn-annotation");
+      const btnNav = document.getElementById("tab-btn-navigation");
+
+      if (tab === "annotation") {
+        viewAnno.classList.remove("hidden");
+        viewNav.classList.add("hidden");
+        btnAnno.className = "px-3.5 py-1.5 rounded-lg font-medium text-sky-400 bg-gray-800 shadow-sm flex items-center space-x-1.5 transition";
+        btnNav.className = "px-3.5 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition";
+      } else {
+        viewAnno.classList.add("hidden");
+        viewNav.classList.remove("hidden");
+        btnAnno.className = "px-3.5 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition";
+        btnNav.className = "px-3.5 py-1.5 rounded-lg font-medium text-emerald-400 bg-gray-800 shadow-sm flex items-center space-x-1.5 transition";
+        initNavCanvasInteractions();
+        loadMissionsList();
+        setNavSubMode(navSubMode);
+      }
+    }
+
+    function setNavSubMode(mode) {
+      navSubMode = mode;
+      const btnLive = document.getElementById("submode-btn-live");
+      const btnReplay = document.getElementById("submode-btn-replay");
+      const liveBar = document.getElementById("live-controls-bar");
+      const replayBar = document.getElementById("replay-controls-bar");
+      const replayMetrics = document.getElementById("replay-metrics-row");
+      const replayLayers = document.getElementById("replay-layer-bar");
+      const liveHint = document.getElementById("live-hint-bar");
+      const replayPanel = document.getElementById("replay-playback-panel");
+      const liveLogPanel = document.getElementById("live-log-panel");
+      const replayRosPanel = document.getElementById("replay-ros2-panel");
+      const replayExtras = document.getElementById("replay-extra-cards");
+      const layerTag = document.getElementById("active-layer-tag");
+
+      if (mode === "live") {
+        btnLive.className = "px-3 py-1.5 rounded-lg font-medium bg-emerald-600 text-white shadow flex items-center space-x-1.5 transition";
+        btnReplay.className = "px-3 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition";
+        liveBar.classList.remove("hidden");
+        replayBar.classList.add("hidden");
+        replayBar.classList.remove("flex");
+        replayMetrics.classList.add("hidden");
+        replayLayers.classList.add("hidden");
+        liveHint.classList.remove("hidden");
+        replayPanel.classList.add("hidden");
+        liveLogPanel.classList.remove("hidden");
+        replayRosPanel.classList.add("hidden");
+        replayExtras.classList.add("hidden");
+        layerTag.innerText = "Live Mapless Global + SCAN";
+        pauseReplay();
+        startLivePolling();
+        drawNavCanvas();
+      } else {
+        btnLive.className = "px-3 py-1.5 rounded-lg font-medium text-gray-400 hover:text-white flex items-center space-x-1.5 transition";
+        btnReplay.className = "px-3 py-1.5 rounded-lg font-medium bg-sky-600 text-white shadow flex items-center space-x-1.5 transition";
+        liveBar.classList.add("hidden");
+        replayBar.classList.remove("hidden");
+        replayBar.classList.add("flex");
+        replayMetrics.classList.remove("hidden");
+        replayLayers.classList.remove("hidden");
+        liveHint.classList.add("hidden");
+        replayPanel.classList.remove("hidden");
+        liveLogPanel.classList.add("hidden");
+        replayRosPanel.classList.remove("hidden");
+        replayExtras.classList.remove("hidden");
+        stopLivePolling();
+        loadNavMapsList();
+        loadReplayBagsList();
+        if (!navDataCache) loadRealWorldNavData();
+        else drawNavCanvas();
+      }
+    }
+
+    function buildCostmapOffscreen(cm) {
+      if (!cm || !cm.rle || !cm.width || !cm.height) return null;
+      const w = cm.width, h = cm.height;
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext("2d");
+      const img = octx.createImageData(w, h);
+      const data = img.data;
+      let idx = 0;
+      const rle = cm.rle;
+      for (let i = 0; i < rle.length; i += 2) {
+        const val = rle[i];
+        const count = rle[i + 1];
+        let r = 0, g = 0, b = 0, a = 0;
+        if (val === 0) {
+          r = 16; g = 185; b = 129; a = 78; // free emerald
+        } else if (val >= 50) {
+          r = 225; g = 29; b = 72; a = 210; // occupied wall crimson
+        }
+        for (let c = 0; c < count; c++) {
+          const gx = idx % w;
+          const gy = Math.floor(idx / w);
+          // Flip Y row so top of image corresponds to max Y
+          const py = (h - 1 - gy) * w + gx;
+          const p4 = py * 4;
+          data[p4] = r; data[p4 + 1] = g; data[p4 + 2] = b; data[p4 + 3] = a;
+          idx++;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+      return { canvas: off, ...cm };
+    }
+
+    function getLiveWorldBounds(W, H) {
+      const spanY = liveView.spanY;
+      const spanX = spanY * (W / H);
+      return {
+        xMin: liveView.cx - spanX / 2.0,
+        xMax: liveView.cx + spanX / 2.0,
+        yMin: liveView.cy - spanY / 2.0,
+        yMax: liveView.cy + spanY / 2.0,
+      };
+    }
+
+    function canvasPxToWorld(px, py, canvas) {
+      const { xMin, xMax, yMin, yMax } = getLiveWorldBounds(canvas.width, canvas.height);
+      const wx = xMin + (px / canvas.width) * (xMax - xMin);
+      const wy = yMin + ((canvas.height - py) / canvas.height) * (yMax - yMin);
+      return [wx, wy];
+    }
+
+    let navInteractionsBound = false;
+    function initNavCanvasInteractions() {
+      if (navInteractionsBound) return;
+      navInteractionsBound = true;
+      const canvas = document.getElementById("nav-canvas");
+
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+      canvas.addEventListener("wheel", (e) => {
+        if (navSubMode !== "live") return;
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 1.15 : 0.87;
+        liveView.spanY = Math.min(36.0, Math.max(2.5, liveView.spanY * factor));
+        drawNavCanvas();
+      }, { passive: false });
+
+      canvas.addEventListener("mousedown", (e) => {
+        if (navSubMode !== "live") return;
+        const rect = canvas.getBoundingClientRect();
+        const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+        if (e.button === 2 || e.shiftKey) {
+          isPanningCanvas = true;
+          liveView.follow = false;
+          panLastPx = [px, py];
+          return;
+        }
+        if (e.button === 0) {
+          isAimingGoal = true;
+          aimStartWorld = canvasPxToWorld(px, py, canvas);
+          aimEndWorld = aimStartWorld;
+          drawNavCanvas();
+        }
+      });
+
+      canvas.addEventListener("mousemove", (e) => {
+        if (navSubMode !== "live") return;
+        const rect = canvas.getBoundingClientRect();
+        const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+        const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+        const [wx, wy] = canvasPxToWorld(px, py, canvas);
+        document.getElementById("live-cursor-coord").innerText = `X: ${wx.toFixed(2)}, Y: ${wy.toFixed(2)}`;
+
+        if (isPanningCanvas && panLastPx) {
+          const spanX = liveView.spanY * (canvas.width / canvas.height);
+          liveView.cx -= ((px - panLastPx[0]) / canvas.width) * spanX;
+          liveView.cy += ((py - panLastPx[1]) / canvas.height) * liveView.spanY;
+          panLastPx = [px, py];
+          drawNavCanvas();
+        } else if (isAimingGoal) {
+          aimEndWorld = [wx, wy];
+          drawNavCanvas();
+        }
+      });
+
+      window.addEventListener("mouseup", async (e) => {
+        if (isPanningCanvas) {
+          isPanningCanvas = false;
+          panLastPx = null;
+        }
+        if (!isAimingGoal) return;
+        isAimingGoal = false;
+        const [gx, gy] = aimStartWorld || [0, 0];
+        const [ex, ey] = aimEndWorld || [gx, gy];
+        let yaw = 0.0;
+        if (Math.hypot(ex - gx, ey - gy) > 0.20) {
+          yaw = Math.atan2(ey - gy, ex - gx);
+        } else if (liveState && liveState.odom) {
+          yaw = Math.atan2(gy - liveState.odom.y, gx - liveState.odom.x);
+        }
+        aimStartWorld = null;
+        aimEndWorld = null;
+        await sendLiveGoal(gx, gy, yaw);
+      });
+    }
+
+    function centerLiveView() {
+      liveView.follow = true;
+      if (liveState && liveState.odom) {
+        liveView.cx = liveState.odom.x;
+        liveView.cy = liveState.odom.y;
+      } else {
+        liveView.cx = 0.0;
+        liveView.cy = 0.0;
+      }
+      drawNavCanvas();
+    }
+
+    function startLivePolling() {
+      stopLivePolling();
+      pollLiveStateOnce();
+      livePollTimer = setInterval(pollLiveStateOnce, 220);
+    }
+
+    function stopLivePolling() {
+      if (livePollTimer) {
+        clearInterval(livePollTimer);
+        livePollTimer = null;
+      }
+    }
+
+    async function pollLiveStateOnce() {
+      if (navSubMode !== "live") return;
+      try {
+        const res = await fetch(`/api/live/state?since_map_seq=${liveMapSeq}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        liveState = data;
+        if (data.costmap) {
+          liveMapSeq = data.costmap_seq;
+          liveCostmapCanvas = buildCostmapOffscreen(data.costmap);
+        }
+        document.getElementById("chk-live-record").checked = !!data.auto_record;
+        if (liveView.follow && data.odom && !isPanningCanvas) {
+          liveView.cx = data.odom.x;
+          liveView.cy = data.odom.y;
+        }
+        updateLiveStatusUI(data);
+        drawNavCanvas();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function updateLiveStatusUI(data) {
+      const badge = document.getElementById("live-nav-badge");
+      if (!data.ros_ready) {
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] bg-rose-950 text-rose-300 border border-rose-800 font-mono";
+        badge.innerText = "ROS2未连: " + (data.ros_error || "请用 launch_web_console.sh 启动");
+      } else if (data.active_episode) {
+        const ep = data.active_episode;
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] bg-rose-950/80 text-rose-200 border border-rose-700 font-mono animate-pulse";
+        badge.innerText = `${ep.recording ? "🔴 录包中" : "🚀 导航中"} ${ep.elapsed_sec}s -> (${ep.goal_xy[0].toFixed(1)}, ${ep.goal_xy[1].toFixed(1)})`;
+      } else if (data.odom_online) {
+        const lastTxt = data.last_episode ? ` · 上次: ${data.last_episode.outcome}` : "";
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] bg-emerald-950/70 text-emerald-300 border border-emerald-800 font-mono";
+        badge.innerText = `🟢 实机在线 等待选点${lastTxt}`;
+      } else {
+        badge.className = "px-2.5 py-1 rounded-full text-[11px] bg-amber-950/70 text-amber-300 border border-amber-800 font-mono";
+        badge.innerText = "🟡 ROS2已就绪，等待 /go2_real/odom 数据流";
+      }
+
+      if (data.odom) {
+        const clr = computeMinClearanceJS([data.odom.x, data.odom.y], data.cloud_xy || []);
+        updateReplayHUD({
+          pose: [data.odom.x, data.odom.y, data.odom.z, data.odom.yaw],
+          v: data.odom.v,
+          wz: data.odom.wz,
+          stick: data.stick || [0, 0, 0, 0],
+          clearance: clr,
+        });
+      }
+      if (data.cmd_vel) {
+        document.getElementById("live-cmd-label").innerText = `cmd: ${data.cmd_vel[0].toFixed(2)}, ${data.cmd_vel[1].toFixed(2)}, ${data.cmd_vel[2].toFixed(2)}`;
+      }
+      if (data.logs) {
+        const box = document.getElementById("live-log-box");
+        box.innerText = data.logs.length ? data.logs.join("\n") : "实时日志正常（无警告/报错）";
+        box.scrollTop = box.scrollHeight;
+      }
+      if (data.last_episode && (!missionsListCache.length || missionsListCache[0].id !== data.last_episode.id)) {
+        loadMissionsList();
+      }
+    }
+
+    function computeMinClearanceJS(xy, pts) {
+      if (!pts || !pts.length) return 1.5;
+      let best = 1.5;
+      for (const p of pts) {
+        const d = Math.hypot(p[0] - xy[0], p[1] - xy[1]);
+        if (d >= 0.18 && d < best) best = d;
+      }
+      return best;
+    }
+
+    async function toggleLiveAutoRecord(enabled) {
+      await fetch("/api/live/record_toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+    }
+
+    async function sendLiveGoal(x, y, yaw) {
+      const rec = document.getElementById("chk-live-record").checked;
+      try {
+        const res = await fetch("/api/live/goal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ x, y, yaw, record: rec }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("下发目标失败: " + (err.detail || res.statusText));
+          return;
+        }
+        await pollLiveStateOnce();
+      } catch (e) {
+        alert("下发目标异常: " + e);
+      }
+    }
+
+    async function cancelLiveNav() {
+      try {
+        await fetch("/api/live/cancel", { method: "POST" });
+        if (liveState) {
+          liveState.active_episode = null;
+          liveState.pct_path = [];
+          liveState.optimal_list = [];
+        }
+        drawNavCanvas();
+        await pollLiveStateOnce();
+        await loadMissionsList();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function clearLiveMap() {
+      try {
+        await fetch("/api/live/clear_map", { method: "POST" });
+        if (liveState) {
+          liveState.costmap = null;
+          liveState.trail = [];
+          liveState.pct_path = [];
+          liveState.optimal_list = [];
+        }
+        liveMapSeq = -1;
+        liveCostmapCanvas = null;
+        drawNavCanvas();
+        await pollLiveStateOnce();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function loadNavMapsList() {
+      try {
+        const res = await fetch("/api/navigation/maps");
+        if (res.ok) {
+          const data = await res.json();
+          const sel = document.getElementById("nav-select-map");
+          if (data.tomograms && data.tomograms.length > 0) {
+            sel.innerHTML = data.tomograms.map(m => `
+              <option value="${m}" ${m === currentNavMap ? "selected" : ""}>${m}</option>
+            `).join("");
+          }
+        }
+      } catch (e) {
+        console.error("加载地图列表失败:", e);
+      }
+    }
+
+    function onNavMapChange() {
+      const sel = document.getElementById("nav-select-map");
+      currentNavMap = sel.value;
+      currentNavLayer = 0;
+      loadRealWorldNavData();
+    }
+
+    async function switchNavLayer(layerIdx) {
+      currentNavLayer = layerIdx;
+      await loadRealWorldNavData();
+    }
+
+    async function loadRealWorldNavData() {
+      const loading = document.getElementById("nav-canvas-loading");
+      loading.classList.remove("hidden");
+      try {
+        const res = await fetch(`/api/navigation/real_world_data?map_name=${encodeURIComponent(currentNavMap)}&layer=${currentNavLayer}`);
+        if (!res.ok) {
+          alert("获取真实雷达与规划数据失败: " + res.statusText);
+          return;
+        }
+        navDataCache = await res.json();
+        renderNavMetrics(navDataCache);
+        renderLayerButtons(navDataCache);
+        drawNavCanvas();
+        // Refresh image cache breaker
+        document.getElementById("nav-comparison-img").src = "/api/navigation/comparison_plot?t=" + Date.now();
+      } catch (e) {
+        console.error("加载导航数据错误:", e);
+      } finally {
+        loading.classList.add("hidden");
+      }
+    }
+
+    function renderLayerButtons(data) {
+      if (!data || !data.layer_info) return;
+      const container = document.getElementById("nav-layer-buttons");
+      const activeIdx = data.active_layer !== undefined ? data.active_layer : 0;
+      const tag = document.getElementById("active-layer-tag");
+      tag.innerText = `Layer ${activeIdx} (Z: ${data.slice_h0 + activeIdx * data.slice_dh}m)`;
+
+      container.innerHTML = data.layer_info.map(info => {
+        const isActive = info.layer_index === activeIdx;
+        const cls = isActive
+          ? "px-2.5 py-1 rounded text-[11px] font-mono bg-sky-600 text-white shadow font-semibold"
+          : "px-2 py-0.5 rounded text-[11px] font-mono bg-gray-800 text-gray-300 hover:bg-gray-700 transition";
+        const label = info.layer_index === 0 ? "Layer 0 (地面)" : `Layer ${info.layer_index}`;
+        return `
+          <button onclick="switchNavLayer(${info.layer_index})" class="${cls}" title="可通行: ${info.free_cells}格, 阻挡: ${info.barrier_cells}格">
+            ${label} <span class="text-[10px] opacity-75">(${info.free_cells}格通行)</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderNavMetrics(data) {
+      if (!data) return;
+      const r = data.report || {};
+      const champ = r.champion_config || {};
+      const base = r.human_baseline || {};
+
+      document.getElementById("metric-opt-len").innerText = champ.length_m ? (champ.length_m.toFixed(3) + " m") : "-- m";
+      document.getElementById("metric-human-len").innerText = base.length_m ? (base.length_m.toFixed(3) + " m") : "-- m";
+      if (champ.len_diff_to_human_m !== undefined) {
+        const diff = champ.len_diff_to_human_m;
+        document.getElementById("metric-len-diff").innerText = (diff < 0 ? `短 ${Math.abs(diff).toFixed(3)}m` : `长 ${diff.toFixed(3)}m`);
+      }
+      document.getElementById("metric-jerk-pct").innerText = champ.jerk_reduction_pct ? `+${champ.jerk_reduction_pct.toFixed(1)}%` : "--%";
+      document.getElementById("metric-dtw").innerText = champ.dtw_to_human_m ? `${champ.dtw_to_human_m.toFixed(3)} m` : "-- m";
+      document.getElementById("metric-plan-time").innerText = champ.plan_time_ms ? `${champ.plan_time_ms.toFixed(2)} ms` : "-- ms";
+
+      if (champ.params) {
+        document.getElementById("param-clearance").innerText = `${champ.params.clearance} m`;
+        document.getElementById("param-cost").innerText = `${champ.params.cost}`;
+        document.getElementById("param-step").innerText = `${champ.params.step}`;
+        document.getElementById("champion-badge").innerText = champ.name || "最优冠军";
+      }
+      if (champ.min_clearance_m !== undefined) {
+        document.getElementById("param-min-clr").innerText = `${champ.min_clearance_m.toFixed(2)} m`;
+      }
+    }
+
+    function drawNavCanvas() {
+      const canvas = document.getElementById("nav-canvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = "#070a0f";
+      ctx.fillRect(0, 0, W, H);
+
+      if (navSubMode === "live") {
+        drawLiveNavCanvas(ctx, W, H);
+        return;
+      }
+      if (replayTimeline && replayTimeline.isMissionReplay) {
+        drawMissionReplayCanvas(ctx, W, H);
+        return;
+      }
+      if (!navDataCache) return;
+
+      const center = navDataCache.center;
+      const res = navDataCache.resolution;
+      const [nx, ny] = navDataCache.grid_shape;
+      const costmap = navDataCache.costmap_layer0;
+
+      // Coordinate mapping from world (x, y) to canvas (cx, cy) with equal aspect ratio
+      let cx0 = center[0], cy0 = center[1], spanY = 5.2;
+      if (navDataCache.human_trajectory && navDataCache.human_trajectory.length > 0) {
+        let hxmin = Infinity, hxmax = -Infinity, hymin = Infinity, hymax = -Infinity;
+        for (const p of navDataCache.human_trajectory) {
+          if (p[0] < hxmin) hxmin = p[0];
+          if (p[0] > hxmax) hxmax = p[0];
+          if (p[1] < hymin) hymin = p[1];
+          if (p[1] > hymax) hymax = p[1];
+        }
+        cx0 = (hxmin + hxmax) / 2.0;
+        cy0 = (hymin + hymax) / 2.0;
+        spanY = Math.max(4.6, (hymax - hymin) + 2.8, ((hxmax - hxmin) + 2.8) * (H / W));
+      }
+      const spanX = spanY * (W / H);
+      const xMin = cx0 - spanX / 2.0, xMax = cx0 + spanX / 2.0;
+      const yMin = cy0 - spanY / 2.0, yMax = cy0 + spanY / 2.0;
+
+      function w2c(x, y) {
+        const cx = ((x - xMin) / (xMax - xMin)) * W;
+        // Invert Y so up is positive Y
+        const cy = H - ((y - yMin) / (yMax - yMin)) * H;
+        return [cx, cy];
+      }
+
+      // Draw grid lines
+      ctx.strokeStyle = "#161b22";
+      ctx.lineWidth = 1;
+      for (let x = Math.ceil(xMin); x <= xMax; x += 1.0) {
+        const [c1, _] = w2c(x, yMin);
+        ctx.beginPath();
+        ctx.moveTo(c1, 0);
+        ctx.lineTo(c1, H);
+        ctx.stroke();
+      }
+      for (let y = Math.ceil(yMin); y <= yMax; y += 1.0) {
+        const [_, c1] = w2c(xMin, y);
+        ctx.beginPath();
+        ctx.moveTo(0, c1);
+        ctx.lineTo(W, c1);
+        ctx.stroke();
+      }
+
+      // 1. Draw Costmap (Active Layer)
+      const showCostmap = document.getElementById("layer-chk-costmap").checked;
+      if (showCostmap && costmap) {
+        const offsetX = Math.floor(nx / 2);
+        const offsetY = Math.floor(ny / 2);
+
+        for (let gx = 0; gx < nx; gx++) {
+          for (let gy = 0; gy < ny; gy++) {
+            const cost = costmap[gx][gy];
+            if (cost < 0.0) continue; // unobserved void
+
+            const wx = (gx - offsetX) * res + center[0];
+            const wy = (gy - offsetY) * res + center[1];
+            if (wx < xMin || wx > xMax || wy < yMin || wy > yMax) continue;
+
+            const [cx, cy] = w2c(wx, wy);
+            const cellSize = (res / (xMax - xMin)) * W;
+
+            if (cost >= 49.0) {
+              // Hard Barrier / Desk Legs / Walls (Red / Crimson)
+              ctx.fillStyle = "rgba(225, 29, 72, 0.78)";
+            } else if (cost > 20.0) {
+              // Impassable Safety Buffer (> astar_cost_threshold=20) (Amber / Orange)
+              const alpha = Math.min(0.68, 0.35 + ((cost - 20.0) / 30.0) * 0.33);
+              ctx.fillStyle = `rgba(245, 158, 11, ${alpha})`;
+            } else {
+              // Traversable Free Ground Corridor (cost <= 20.0) (Emerald / Green)
+              const alpha = Math.max(0.28, 0.48 - (cost / 20.0) * 0.16);
+              ctx.fillStyle = `rgba(16, 185, 129, ${alpha})`;
+            }
+            ctx.fillRect(cx - cellSize / 2, cy - cellSize / 2, cellSize + 0.6, cellSize + 0.6);
+          }
+        }
+      }
+
+      // 2. Draw 2D LiDAR Points (Cyan)
+      const showLidar = document.getElementById("layer-chk-lidar").checked;
+      if (showLidar && navDataCache.lidar_points) {
+        ctx.fillStyle = "rgba(34, 211, 238, 0.4)";
+        for (const pt of navDataCache.lidar_points) {
+          if (pt[0] < xMin || pt[0] > xMax || pt[1] < yMin || pt[1] > yMax) continue;
+          const [cx, cy] = w2c(pt[0], pt[1]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Draw Human Trajectory (Blue)
+      const showHuman = document.getElementById("layer-chk-human").checked;
+      if (showHuman && navDataCache.human_trajectory && navDataCache.human_trajectory.length > 1) {
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        for (let i = 0; i < navDataCache.human_trajectory.length; i++) {
+          const p = navDataCache.human_trajectory[i];
+          const [cx, cy] = w2c(p[0], p[1]);
+          if (i === 0) ctx.moveTo(cx, cy);
+          else ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 4. Draw AI Optimized Trajectory (Green)
+      const showOpt = document.getElementById("layer-chk-opt").checked;
+      if (showOpt && navDataCache.optimized_trajectory && navDataCache.optimized_trajectory.length > 1) {
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        for (let i = 0; i < navDataCache.optimized_trajectory.length; i++) {
+          const p = navDataCache.optimized_trajectory[i];
+          const [cx, cy] = w2c(p[0], p[1]);
+          if (i === 0) ctx.moveTo(cx, cy);
+          else ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+      }
+
+      // 5. Draw Start & Goal markers
+      if (navDataCache.human_trajectory && navDataCache.human_trajectory.length > 0) {
+        const s = navDataCache.human_trajectory[0];
+        const g = navDataCache.human_trajectory[navDataCache.human_trajectory.length - 1];
+        const [scx, scy] = w2c(s[0], s[1]);
+        const [gcx, gcy] = w2c(g[0], g[1]);
+
+        // Start (Green pulse ring)
+        ctx.fillStyle = "#10b981";
+        ctx.beginPath();
+        ctx.arc(scx, scy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillText("起点", scx + 10, scy - 5);
+
+        // Goal (Red/Rose ring)
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(gcx, gcy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText("终点", gcx + 10, gcy - 5);
+      }
+
+      // 6. Draw Robot Live Replay State (Unitree Go2 dog, heading, live cloud scan, clearance ring)
+      if (replayCurrentFrame) {
+        drawReplayRobot(ctx, w2c, replayCurrentFrame);
+      }
+    }
+
+    function drawSharedGridAndCostmap(ctx, W, H, xMin, xMax, yMin, yMax, offObj) {
+      function w2c(x, y) {
+        return [((x - xMin) / (xMax - xMin)) * W, H - ((y - yMin) / (yMax - yMin)) * H];
+      }
+      ctx.strokeStyle = "#161b22";
+      ctx.lineWidth = 1;
+      for (let x = Math.ceil(xMin); x <= xMax; x += 1.0) {
+        const [c1] = w2c(x, yMin);
+        ctx.beginPath(); ctx.moveTo(c1, 0); ctx.lineTo(c1, H); ctx.stroke();
+      }
+      for (let y = Math.ceil(yMin); y <= yMax; y += 1.0) {
+        const [, c1] = w2c(xMin, y);
+        ctx.beginPath(); ctx.moveTo(0, c1); ctx.lineTo(W, c1); ctx.stroke();
+      }
+      const showCostmap = document.getElementById("layer-chk-costmap").checked;
+      if (showCostmap && offObj && offObj.canvas) {
+        const mw = offObj.width * offObj.resolution;
+        const mh = offObj.height * offObj.resolution;
+        const [dx0, dyTop] = w2c(offObj.origin_x, offObj.origin_y + mh);
+        const [dx1, dyBot] = w2c(offObj.origin_x + mw, offObj.origin_y);
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(offObj.canvas, dx0, dyTop, dx1 - dx0, dyBot - dyTop);
+        ctx.restore();
+      }
+      return w2c;
+    }
+
+    function drawPolyline(ctx, w2c, pts, color, width, dashed = false) {
+      if (!pts || pts.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      if (dashed) ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const [cx, cy] = w2c(pts[i][0], pts[i][1]);
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawLiveNavCanvas(ctx, W, H) {
+      const { xMin, xMax, yMin, yMax } = getLiveWorldBounds(W, H);
+      const w2c = drawSharedGridAndCostmap(ctx, W, H, xMin, xMax, yMin, yMax, liveCostmapCanvas);
+      const st = liveState || {};
+
+      if (document.getElementById("layer-chk-lidar").checked && st.cloud_xy) {
+        ctx.fillStyle = "rgba(34, 211, 238, 0.72)";
+        for (const pt of st.cloud_xy) {
+          if (pt[0] < xMin || pt[0] > xMax || pt[1] < yMin || pt[1] > yMax) continue;
+          const [cx, cy] = w2c(pt[0], pt[1]);
+          ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+        }
+      }
+      if (document.getElementById("layer-chk-human").checked && st.trail) {
+        drawPolyline(ctx, w2c, st.trail, "#38bdf8", 2.0, true);
+      }
+      if (document.getElementById("layer-chk-opt").checked) {
+        drawPolyline(ctx, w2c, st.pct_path, "#f59e0b", 2.5, false);
+        drawPolyline(ctx, w2c, st.optimal_list, "#10b981", 3.5, false);
+      }
+      if (st.active_episode && st.active_episode.goal_xy) {
+        const [gx, gy] = w2c(st.active_episode.goal_xy[0], st.active_episode.goal_xy[1]);
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 10px sans-serif";
+        ctx.fillText("目标", gx + 9, gy - 4);
+      }
+      if (st.odom) {
+        const clr = computeMinClearanceJS([st.odom.x, st.odom.y], st.cloud_xy || []);
+        drawReplayRobot(ctx, w2c, {
+          pose: [st.odom.x, st.odom.y, st.odom.z, st.odom.yaw],
+          v: st.odom.v,
+          wz: st.odom.wz,
+          clearance: clr,
+          cloud: [],
+        });
+      }
+      if (isAimingGoal && aimStartWorld) {
+        const [ax, ay] = w2c(aimStartWorld[0], aimStartWorld[1]);
+        const [bx, by] = w2c((aimEndWorld || aimStartWorld)[0], (aimEndWorld || aimStartWorld)[1]);
+        ctx.save();
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(ax, ay, 8, 0, Math.PI * 2); ctx.stroke();
+        if (Math.hypot(bx - ax, by - ay) > 8) {
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawMissionReplayCanvas(ctx, W, H) {
+      const tl = replayTimeline;
+      const pts = (tl.frames || []).map(f => f.pose);
+      let cx0 = 0, cy0 = 0, spanY = 8.0;
+      if (pts.length > 0) {
+        let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+        for (const p of pts) {
+          xmin = Math.min(xmin, p[0]); xmax = Math.max(xmax, p[0]);
+          ymin = Math.min(ymin, p[1]); ymax = Math.max(ymax, p[1]);
+        }
+        if (tl.goal_xy) {
+          xmin = Math.min(xmin, tl.goal_xy[0]); xmax = Math.max(xmax, tl.goal_xy[0]);
+          ymin = Math.min(ymin, tl.goal_xy[1]); ymax = Math.max(ymax, tl.goal_xy[1]);
+        }
+        cx0 = (xmin + xmax) / 2; cy0 = (ymin + ymax) / 2;
+        spanY = Math.max(6.0, (ymax - ymin) + 3.0, ((xmax - xmin) + 3.0) * (H / W));
+      }
+      const spanX = spanY * (W / H);
+      const w2c = drawSharedGridAndCostmap(ctx, W, H, cx0 - spanX / 2, cx0 + spanX / 2, cy0 - spanY / 2, cy0 + spanY / 2, replayCostmapCanvas);
+      drawPolyline(ctx, w2c, tl.pct_path, "#f59e0b", 2.5, false);
+      drawPolyline(ctx, w2c, pts, "#38bdf8", 2.2, true);
+      if (tl.goal_xy) {
+        const [gx, gy] = w2c(tl.goal_xy[0], tl.goal_xy[1]);
+        ctx.fillStyle = "#f43f5e"; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+      }
+      if (replayCurrentFrame) {
+        drawReplayRobot(ctx, w2c, replayCurrentFrame);
+      }
+    }
+
+    async function loadMissionsList() {
+      try {
+        const res = await fetch("/api/missions/list");
+        if (!res.ok) return;
+        const data = await res.json();
+        missionsListCache = data.missions || [];
+        const total = missionsListCache.length;
+        const succ = missionsListCache.filter(m => m.outcome === "SUCCESS").length;
+        const fail = missionsListCache.filter(m => ["STUCK", "PLAN_FAIL", "RC_OVERRIDE"].includes(m.outcome)).length;
+        document.getElementById("mission-stat-total").innerText = total;
+        document.getElementById("mission-stat-sf").innerText = `${succ} / ${fail}`;
+        document.getElementById("mission-stat-rate").innerText = data.learned ? `${data.learned.best_pass_rate_pct}%` : "--%";
+
+        const container = document.getElementById("missions-list");
+        if (total === 0) {
+          container.innerHTML = `<div class="text-gray-500 text-center py-4">暂无实机任务包，请在左侧勾选“自动录包”并点击画布下发目标</div>`;
+          return;
+        }
+        const badgeMap = {
+          "SUCCESS": ["✅ 成功", "bg-emerald-950 text-emerald-300 border-emerald-800"],
+          "STUCK": ["❌ 卡死", "bg-rose-950 text-rose-300 border-rose-800"],
+          "PLAN_FAIL": ["⚠️ 规划失败", "bg-rose-950 text-rose-300 border-rose-800"],
+          "RC_OVERRIDE": ["🕹️ 人工救场", "bg-amber-950 text-amber-300 border-amber-800"],
+          "CANCELED": ["🛑 取消", "bg-gray-800 text-gray-300 border-gray-700"],
+          "PREEMPTED": ["⏭️ 切目标", "bg-gray-800 text-gray-400 border-gray-700"],
+        };
+        container.innerHTML = missionsListCache.map(m => {
+          const [lbl, cls] = badgeMap[m.outcome] || [m.outcome, "bg-gray-800 text-gray-300 border-gray-700"];
+          return `
+            <div class="p-2 rounded-lg bg-gray-900 border border-gray-800 hover:border-sky-500/40 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center space-x-1.5">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] border ${cls}">${lbl}</span>
+                  <span class="font-mono text-[11px] text-gray-200 truncate">${m.id}</span>
+                </div>
+                <div class="text-[10px] text-gray-500 mt-0.5 font-mono">
+                  目标(${m.goal_xy[0]},${m.goal_xy[1]}) · ${m.duration_sec}s · 走${m.traj_len_m}m · ${m.recorded_bag ? "有Bag" : "仅轨迹"}
+                </div>
+              </div>
+              <div class="flex items-center space-x-1 flex-shrink-0">
+                <button onclick="replayMissionEpisode('${m.id}')" class="px-2 py-1 rounded bg-sky-950 text-sky-300 border border-sky-800 hover:bg-sky-900 text-[10px]">回放</button>
+                <button onclick="deleteMissionEpisode('${m.id}')" class="px-1.5 py-1 rounded bg-rose-950/70 text-rose-400 border border-rose-900 hover:bg-rose-900 text-[10px]"><i class="fa-solid fa-trash"></i></button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function replayMissionEpisode(epId) {
+      setNavSubMode("replay");
+      const badge = document.getElementById("replay-status-badge");
+      badge.innerText = "加载任务回放...";
+      try {
+        const res = await fetch(`/api/missions/replay/${encodeURIComponent(epId)}`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const tl = await res.json();
+        tl.isMissionReplay = true;
+        replayTimeline = tl;
+        replayCostmapCanvas = tl.costmap ? buildCostmapOffscreen(tl.costmap) : null;
+        replayFloatFrame = 0;
+        replayCurrentFrame = tl.frames[0] || null;
+        const slider = document.getElementById("replay-slider");
+        slider.max = Math.max(0, (tl.frames || []).length - 1).toString();
+        slider.value = "0";
+        updateReplayTimeLabel(0, tl.duration_sec || 0);
+        if (replayCurrentFrame) updateReplayHUD(replayCurrentFrame);
+        badge.innerText = `任务回放 (${tl.outcome} · ${tl.total_frames}帧)`;
+        drawNavCanvas();
+      } catch (e) {
+        badge.innerText = "回放加载失败";
+        alert("加载任务回放失败: " + e);
+      }
+    }
+
+    async function deleteMissionEpisode(epId) {
+      if (!confirm(`删除任务记录 ${epId}？`)) return;
+      await fetch(`/api/missions/${encodeURIComponent(epId)}`, { method: "DELETE" });
+      await loadMissionsList();
+    }
+
+    async function runMissionTraining() {
+      const btn = document.getElementById("btn-mission-train");
+      const box = document.getElementById("mission-train-results");
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>离线多包寻优中...</span>`;
+      try {
+        const res = await fetch("/api/missions/train", { method: "POST" });
+        const data = await res.json();
+        box.classList.remove("hidden");
+        if (!data.success) {
+          box.innerHTML = `<div class="text-amber-300">${data.message}</div>`;
+          return;
+        }
+        const rows = (data.candidates || []).map((c, idx) => `
+          <div class="flex justify-between p-1.5 rounded ${idx === 0 ? "bg-emerald-950/50 border border-emerald-800 text-emerald-200" : "bg-gray-900 text-gray-300"}">
+            <span class="truncate mr-2">${idx === 0 ? "🏆 " : ""}${c.name}</span>
+            <span class="font-mono whitespace-nowrap">通过 ${c.passed}/${c.total} (${c.pass_rate_pct}%) · 裕度 ${c.avg_min_clearance_m}m</span>
+          </div>
+        `).join("");
+        box.innerHTML = `
+          <div class="text-sky-300 font-semibold">训练完成：默认 ${data.baseline_pass_rate_pct}% → 优胜 ${data.best_pass_rate_pct}%</div>
+          <div class="space-y-1">${rows}</div>
+        `;
+        await loadMissionsList();
+      } catch (e) {
+        alert("训练异常: " + e);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-graduation-cap"></i><span>基于历史包寻优训练</span>`;
+      }
+    }
+
+    async function applyMissionParams() {
+      const res = await fetch("/api/missions/apply_learned", { method: "POST" });
+      const data = await res.json();
+      alert(data.message || JSON.stringify(data));
+    }
+
+    async function exportMissionDataset() {
+      const res = await fetch("/api/missions/export_npz", { method: "POST" });
+      const data = await res.json();
+      if (data.success) {
+        alert(`✅ 已导出 ${data.sample_count} 帧训练集到:\n${data.output_path}`);
+      } else {
+        alert(data.message || "导出失败");
+      }
+    }
+
+    // ----------------- 实机数据包动态回放控制器 (Bag Replay Controller) -----------------
+    let replayTimeline = null;
+    let replayCurrentFrameIdx = 0;
+    let replayIsPlaying = false;
+    let replaySpeed = 1.0;
+    let replayAnimationId = null;
+    let replayLastTimeMs = 0;
+    let replayCurrentFrame = null;
+    let replayFloatFrame = 0;
+
+    async function loadReplayBagsList() {
+      try {
+        const res = await fetch("/api/replay/list");
+        if (res.ok) {
+          const data = await res.json();
+          const sel = document.getElementById("replay-bag-select");
+          if (data.bags && data.bags.length > 0) {
+            sel.innerHTML = data.bags.map(b => {
+              const durText = b.duration_sec ? ` (${b.duration_sec}s)` : "";
+              return `<option value="${b.name}">${b.name}${durText}</option>`;
+            }).join("");
+            
+            // 默认加载走廊 46.7s 最佳避障包
+            const defBag = data.bags.find(b => b.name.includes("212811")) || data.bags[0];
+            sel.value = defBag.name;
+            await loadReplayTimeline(defBag.name);
+          }
+          if (data.current_playing) {
+            updateRos2PlayUI(true);
+          }
+        }
+      } catch (e) {
+        console.error("加载回放包列表失败:", e);
+      }
+    }
+
+    async function onReplayBagChanged() {
+      const sel = document.getElementById("replay-bag-select");
+      if (sel.value) {
+        pauseReplay();
+        await loadReplayTimeline(sel.value);
+      }
+    }
+
+    async function loadReplayTimeline(bagName) {
+      const badge = document.getElementById("replay-status-badge");
+      badge.className = "px-1.5 py-0.5 rounded text-[10px] bg-sky-950 text-sky-300 border border-sky-800";
+      badge.innerText = "加载中...";
+
+      try {
+        const res = await fetch(`/api/replay/timeline?bag_name=${encodeURIComponent(bagName)}`);
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+        replayTimeline = await res.json();
+        replayFloatFrame = 0;
+        replayCurrentFrameIdx = 0;
+        replayCurrentFrame = replayTimeline.frames[0] || null;
+
+        // 更新进度条最大值与时间
+        const slider = document.getElementById("replay-slider");
+        slider.max = (replayTimeline.frames.length - 1).toString();
+        slider.value = "0";
+        updateReplayTimeLabel(0, replayTimeline.duration_sec);
+        updateReplayHUD(replayCurrentFrame);
+
+        badge.className = "px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800";
+        badge.innerText = `就绪 (${replayTimeline.total_frames}帧 / ${replayTimeline.duration_sec}s)`;
+
+        drawNavCanvas();
+      } catch (e) {
+        badge.className = "px-1.5 py-0.5 rounded text-[10px] bg-rose-950 text-rose-300 border border-rose-800";
+        badge.innerText = "加载失败";
+        console.error("加载回放时序失败:", e);
+      }
+    }
+
+    function toggleReplayPlay() {
+      if (!replayTimeline || !replayTimeline.frames || replayTimeline.frames.length === 0) return;
+      if (replayIsPlaying) {
+        pauseReplay();
+      } else {
+        startReplay();
+      }
+    }
+
+    function startReplay() {
+      if (replayFloatFrame >= replayTimeline.frames.length - 1) {
+        replayFloatFrame = 0;
+      }
+      replayIsPlaying = true;
+      replayLastTimeMs = performance.now();
+
+      const btn = document.getElementById("btn-replay-play");
+      btn.className = "px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs flex items-center space-x-1.5 shadow-md shadow-amber-900/40 transition";
+      document.getElementById("btn-replay-play-icon").className = "fa-solid fa-pause";
+      document.getElementById("btn-replay-play-text").innerText = "暂停";
+
+      cancelAnimationFrame(replayAnimationId);
+      replayAnimationLoop();
+    }
+
+    function pauseReplay() {
+      replayIsPlaying = false;
+      cancelAnimationFrame(replayAnimationId);
+
+      const btn = document.getElementById("btn-replay-play");
+      btn.className = "px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs flex items-center space-x-1.5 shadow-md shadow-emerald-900/40 transition";
+      document.getElementById("btn-replay-play-icon").className = "fa-solid fa-play";
+      document.getElementById("btn-replay-play-text").innerText = "播放";
+    }
+
+    function resetReplay() {
+      pauseReplay();
+      if (!replayTimeline || !replayTimeline.frames) return;
+      replayFloatFrame = 0;
+      replayCurrentFrameIdx = 0;
+      replayCurrentFrame = replayTimeline.frames[0];
+      document.getElementById("replay-slider").value = "0";
+      updateReplayTimeLabel(0, replayTimeline.duration_sec);
+      updateReplayHUD(replayCurrentFrame);
+      drawNavCanvas();
+    }
+
+    function onReplaySliderInput(val) {
+      if (!replayTimeline || !replayTimeline.frames) return;
+      pauseReplay();
+      replayFloatFrame = parseFloat(val);
+      const idx = Math.min(replayTimeline.frames.length - 1, Math.floor(replayFloatFrame));
+      replayCurrentFrame = replayTimeline.frames[idx];
+      updateReplayTimeLabel(replayCurrentFrame.t, replayTimeline.duration_sec);
+      updateReplayHUD(replayCurrentFrame);
+      drawNavCanvas();
+    }
+
+    function setReplaySpeed(spd, btn) {
+      replaySpeed = spd;
+      document.querySelectorAll(".replay-speed-btn").forEach(b => {
+        b.className = "replay-speed-btn px-1.5 py-0.5 rounded text-gray-400 hover:text-white";
+      });
+      btn.className = "replay-speed-btn px-1.5 py-0.5 rounded bg-emerald-600 text-white font-semibold";
+    }
+
+    function replayAnimationLoop() {
+      if (!replayIsPlaying || !replayTimeline) return;
+      const now = performance.now();
+      const dt = (now - replayLastTimeMs) / 1000.0;
+      replayLastTimeMs = now;
+
+      // 10 FPS native, advancing based on speed
+      const fps = replayTimeline.fps || 10;
+      replayFloatFrame += dt * fps * replaySpeed;
+
+      if (replayFloatFrame >= replayTimeline.frames.length - 1) {
+        replayFloatFrame = replayTimeline.frames.length - 1;
+        const lastIdx = replayTimeline.frames.length - 1;
+        replayCurrentFrame = replayTimeline.frames[lastIdx];
+        document.getElementById("replay-slider").value = lastIdx.toString();
+        updateReplayTimeLabel(replayTimeline.duration_sec, replayTimeline.duration_sec);
+        updateReplayHUD(replayCurrentFrame);
+        drawNavCanvas();
+        pauseReplay();
+        return;
+      }
+
+      // Linear interpolation between frames for smooth 60 FPS motion
+      const i0 = Math.floor(replayFloatFrame);
+      const i1 = Math.min(replayTimeline.frames.length - 1, i0 + 1);
+      const alpha = replayFloatFrame - i0;
+      const f0 = replayTimeline.frames[i0];
+      const f1 = replayTimeline.frames[i1];
+
+      const ix = f0.pose[0] + (f1.pose[0] - f0.pose[0]) * alpha;
+      const iy = f0.pose[1] + (f1.pose[1] - f0.pose[1]) * alpha;
+      const iz = f0.pose[2] + (f1.pose[2] - f0.pose[2]) * alpha;
+      const iyaw = f0.pose[3] + (f1.pose[3] - f0.pose[3]) * alpha;
+      const iv = f0.v + (f1.v - f0.v) * alpha;
+      const iwz = f0.wz + (f1.wz - f0.wz) * alpha;
+
+      replayCurrentFrame = {
+        t: f0.t + (f1.t - f0.t) * alpha,
+        pose: [ix, iy, iz, iyaw],
+        v: iv,
+        wz: iwz,
+        stick: f0.stick,
+        clearance: f0.clearance,
+        cloud: f0.cloud
+      };
+
+      document.getElementById("replay-slider").value = replayFloatFrame.toFixed(1);
+      updateReplayTimeLabel(replayCurrentFrame.t, replayTimeline.duration_sec);
+      updateReplayHUD(replayCurrentFrame);
+      drawNavCanvas();
+
+      replayAnimationId = requestAnimationFrame(replayAnimationLoop);
+    }
+
+    function updateReplayTimeLabel(cur, total) {
+      function fmt(s) {
+        const m = Math.floor(s / 60);
+        const sec = Math.floor(s % 60);
+        return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`;
+      }
+      document.getElementById("replay-time-label").innerText = `${fmt(cur)} / ${fmt(total)}`;
+    }
+
+    function updateReplayHUD(frame) {
+      if (!frame || !frame.pose) return;
+      const [x, y, z, yaw] = frame.pose;
+      const deg = (yaw * 180 / Math.PI).toFixed(1);
+      document.getElementById("hud-pose").innerText = `X: ${x.toFixed(2)}, Y: ${y.toFixed(2)}`;
+      document.getElementById("hud-yaw").innerText = `Yaw: ${deg}° (Z: ${z.toFixed(2)}m)`;
+
+      document.getElementById("hud-vel").innerText = `${frame.v.toFixed(2)} m/s`;
+      document.getElementById("hud-wz").innerText = `角速: ${frame.wz.toFixed(2)} rad/s`;
+
+      if (frame.stick) {
+        const [lx, ly, rx, ry] = frame.stick;
+        document.getElementById("hud-stick").innerText = `LX: ${lx.toFixed(2)}, LY: ${ly.toFixed(2)}`;
+        document.getElementById("hud-stick-r").innerText = `转向: ${rx.toFixed(2)}`;
+      }
+
+      const clr = frame.clearance !== undefined ? frame.clearance : 0.35;
+      const clrEl = document.getElementById("hud-clearance");
+      const badge = document.getElementById("hud-clearance-badge");
+      const statusEl = document.getElementById("hud-clearance-status");
+
+      clrEl.innerText = `${clr.toFixed(2)} m`;
+      if (clr < 0.15) {
+        clrEl.className = "font-mono text-rose-400 font-semibold text-xs";
+        badge.className = "w-2 h-2 rounded-full bg-rose-500 animate-ping";
+        statusEl.innerText = "🚨 极度贴近桌腿障碍物";
+        statusEl.className = "text-[10px] text-rose-400 font-semibold";
+      } else if (clr < 0.25) {
+        clrEl.className = "font-mono text-amber-400 font-semibold text-xs";
+        badge.className = "w-2 h-2 rounded-full bg-amber-400";
+        statusEl.innerText = "⚠️ 接近障碍物缓行通过";
+        statusEl.className = "text-[10px] text-amber-400";
+      } else {
+        clrEl.className = "font-mono text-emerald-400 font-semibold text-xs";
+        badge.className = "w-2 h-2 rounded-full bg-emerald-400";
+        statusEl.innerText = "✅ 避障安全通道开阔";
+        statusEl.className = "text-[10px] text-emerald-500";
+      }
+    }
+
+    function drawReplayRobot(ctx, w2c, frame) {
+      if (!frame || !frame.pose) return;
+      const [rx, ry, rz, yaw] = frame.pose;
+      const [cx, cy] = w2c(rx, ry);
+
+      // 1. Draw Live Radar Scan Cone (World orientation)
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-yaw);
+
+      const beamGrad = ctx.createRadialGradient(0, 0, 5, 0, 0, 65);
+      beamGrad.addColorStop(0, "rgba(56, 189, 248, 0.45)");
+      beamGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.12)");
+      beamGrad.addColorStop(1, "rgba(34, 211, 238, 0.0)");
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 65, -Math.PI / 3.5, Math.PI / 3.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Unitree Go2 Robot Dog Body
+      // Dimensions: length 0.70m, width 0.35m
+      const w = 22; // px
+      const h = 13; // px
+
+      // Robot chassis
+      ctx.fillStyle = "rgba(16, 185, 129, 0.95)";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -h / 2, w, h, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Heading arrow / Nose
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.moveTo(w / 2, 0);
+      ctx.lineTo(w / 2 + 8, 0);
+      ctx.lineTo(w / 2 + 3, -3.5);
+      ctx.moveTo(w / 2 + 8, 0);
+      ctx.lineTo(w / 2 + 3, 3.5);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Four paws (fl, fr, rl, rr)
+      ctx.fillStyle = "#0284c7";
+      [-w / 2.6, w / 2.6].forEach(px => {
+        [-h / 1.7, h / 1.7].forEach(py => {
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      });
+
+      // Front LiDAR sensor dome
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(w / 4, 0, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // 3. Dynamic Clearance Warning Ring
+      const clr = frame.clearance || 0.28;
+      const clrPx = (clr / 6.0) * ctx.canvas.width;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(14, clrPx), 0, Math.PI * 2);
+      if (clr < 0.15) {
+        ctx.strokeStyle = "rgba(225, 29, 72, 0.9)";
+        ctx.fillStyle = "rgba(225, 29, 72, 0.18)";
+      } else if (clr < 0.25) {
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.85)";
+        ctx.fillStyle = "rgba(245, 158, 11, 0.12)";
+      } else {
+        ctx.strokeStyle = "rgba(16, 185, 129, 0.65)";
+        ctx.fillStyle = "rgba(16, 185, 129, 0.08)";
+      }
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+
+      // 4. Live Real LiDAR Cloud Hits (Bright Cyan Dots)
+      if (frame.cloud && frame.cloud.length > 0) {
+        ctx.save();
+        ctx.fillStyle = "#22d3ee";
+        ctx.shadowColor = "#06b6d4";
+        ctx.shadowBlur = 5;
+        for (const pt of frame.cloud) {
+          const [px, py] = w2c(pt[0], pt[1]);
+          ctx.beginPath();
+          ctx.arc(px, py, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 5. Overhead Label
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 9px monospace";
+      ctx.shadowColor = "#000000";
+      ctx.shadowBlur = 4;
+      ctx.fillText(`Go2 v:${frame.v.toFixed(2)}m/s`, cx - 24, cy - 16);
+      ctx.restore();
+    }
+
+    async function toggleRos2BagPlay() {
+      const btn = document.getElementById("btn-ros2-play");
+      const sel = document.getElementById("replay-bag-select");
+      const bagName = sel.value || "LIO_RTAB_20261110_212811";
+
+      const statusRes = await fetch("/api/replay/ros2_status");
+      const statusData = await statusRes.json();
+
+      if (statusData.running) {
+        await fetch("/api/replay/ros2_stop", { method: "POST" });
+        updateRos2PlayUI(false);
+      } else {
+        await fetch(`/api/replay/ros2_play?bag_name=${encodeURIComponent(bagName)}&rate=${replaySpeed}`, { method: "POST" });
+        updateRos2PlayUI(true);
+      }
+    }
+
+    function updateRos2PlayUI(running) {
+      const pill = document.getElementById("ros2-play-status-pill");
+      const btn = document.getElementById("btn-ros2-play");
+      if (running) {
+        pill.className = "px-1.5 py-0.5 rounded text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 font-mono animate-pulse";
+        pill.innerText = "广播中 (150Hz)";
+        btn.innerText = "停止 ROS 2 广播";
+        btn.className = "px-2 py-0.5 rounded bg-rose-900/80 hover:bg-rose-800 text-rose-200 text-[10px] border border-rose-700 transition";
+      } else {
+        pill.className = "px-1.5 py-0.5 rounded text-[10px] bg-gray-800 text-gray-400 font-mono";
+        pill.innerText = "未启动";
+        btn.innerText = "启动 ROS 2 后台广播";
+        btn.className = "px-2 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-200 text-[10px] border border-gray-700 transition";
+      }
+    }
+
+    async function triggerNavTuning() {
+      const btn = document.getElementById("btn-run-tune");
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>调优执行中...`;
+
+      try {
+        const res = await fetch("/api/navigation/run_tuning", { method: "POST" });
+        const data = await res.json();
+        if (data.success) {
+          alert("🎉 AI 导航超参数调优与重规划成功！");
+          await loadRealWorldNavData();
+        } else {
+          alert("调优失败:\n" + data.output);
+        }
+      } catch (e) {
+        alert("执行异常: " + e);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>一键重新调优与规划`;
+      }
+    }
+
+    async function triggerCustomPlan() {
+      const btn = document.getElementById("btn-custom-plan");
+      const clr = parseFloat(document.getElementById("custom-clearance").value) || 0.42;
+      const cost = parseFloat(document.getElementById("custom-cost").value) || 18.5;
+      const step = parseFloat(document.getElementById("custom-step").value) || 1.05;
+
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>A* 快速规划中...`;
+
+      try {
+        const res = await fetch("/api/navigation/plan_custom", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            map_name: currentNavMap,
+            layer: currentNavLayer,
+            clearance: clr,
+            cost_weight: cost,
+            step_weight: step
+          })
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert(`✅ 自定参数规划成功！\n耗时: ${data.plan_time_ms.toFixed(2)}ms\n路线总长: ${data.length_m.toFixed(3)}m\n点数: ${data.poses_count}`);
+          await loadRealWorldNavData();
+        } else {
+          alert("规划失败: " + (data.detail || "无解"));
+        }
+      } catch (e) {
+        alert("规划请求异常: " + e);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-play mr-1.5"></i>立即规划并在雷达地图上查看`;
+      }
+    }
+  </script>
+</body>
+</html>
+

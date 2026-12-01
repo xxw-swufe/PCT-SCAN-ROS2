@@ -9,6 +9,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <vector>
 #include <visualization_msgs/msg/marker.hpp>
 
@@ -94,6 +95,7 @@ namespace scan_planner
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
     rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr go2_execution_frozen_sub_;
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr cancel_sub_;
     rclcpp::Publisher<scan_planner_msgs::msg::Bspline>::SharedPtr bspline_pub_;
     rclcpp::Publisher<scan_planner_msgs::msg::DataDisp>::SharedPtr data_disp_pub_;
     rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr self_inflation_pub_;
@@ -124,11 +126,12 @@ namespace scan_planner
     /* ROS functions */
     void execFSMCallback();
     void checkCollisionCallback();
-    void rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg);
-    void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
-    void pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg);
-    void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg);
-    void go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr &msg);
+    void rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr msg);
+    void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr msg);
+    void pathCallback(const nav_msgs::msg::Path::ConstSharedPtr msg);
+    void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg);
+    void go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr msg);
+    void cancelCallback(const std_msgs::msg::Empty::ConstSharedPtr);
 
     bool checkCollision();
 

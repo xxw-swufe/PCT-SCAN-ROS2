@@ -1,0 +1,71 @@
+{
+  "source_run": "/home/xx/slam_learn_ws/experiments/slam_lab/runs/exp_20261128_180500_lidarslam_g2o_building_6f_to_1f",
+  "z_shift_m": 0.3634,
+  "floor_slabs_z_m": {
+    "1F": 0.0,
+    "2F": 4.11,
+    "3F": 8.095,
+    "4F": 12.146,
+    "5F": 16.04,
+    "6F": 19.903
+  },
+  "nav_pcd": "/home/xx/PCT-SCAN-ROS2/assets/building_6f_1f/pcd/building_6f_1f_nav.pcd",
+  "nav_pcd_points": 976238,
+  "bounds_min": [
+    -44.254,
+    -7.199,
+    -0.25
+  ],
+  "bounds_max": [
+    45.137,
+    15.998,
+    23.29
+  ],
+  "tomogram": "/home/xx/PCT-SCAN-ROS2/assets/building_6f_1f/tomogram/building_6f_1f_ros2.pickle",
+  "tomogram_meta": {
+    "shape": [
+      5,
+      12,
+      451,
+      120
+    ],
+    "dtype": "float16",
+    "resolution": 0.2,
+    "center": [
+      0.44161224365234375,
+      4.399511337280273
+    ],
+    "slice_h0": 0.44999999925494194,
+    "slice_dh": 2.0,
+    "selected_fine_indices": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28,
+      32,
+      36,
+      40,
+      43
+    ],
+    "layer_p99_z": [
+      0.44,
+      2.41,
+      4.45,
+      6.42,
+      8.45,
+      10.41,
+      12.45,
+      14.42,
+      16.44,
+      18.42,
+      20.44,
+      22.04
+    ],
+    "size_mib": 6.19,
+    "hardened_nan_cells": 427702
+  }
+}

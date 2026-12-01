@@ -1,0 +1,43 @@
+{
+  "id": "real_world_corridor",
+  "name": "真实走廊现场实测与AI优化场景",
+  "bag_name": "LIO_RTAB_20261110_212811",
+  "scenario_type": "corridor",
+  "description": "基于机器狗实录 4D 激光雷达点云与人类遥控真实轨迹提取的现场场景，经过 AI Navigation Tuner 多轮超参数调优",
+  "start_point": {
+    "x": 0.776,
+    "y": 3.807,
+    "z": 0.313
+  },
+  "goal_point": {
+    "x": 1.903,
+    "y": 1.649,
+    "z": 0.318
+  },
+  "floor_count": 1,
+  "height_gain": 0.0,
+  "obstacles": [
+    {
+      "name": "走廊实测障碍物",
+      "type": "box",
+      "x": 1.8,
+      "y": 2.7,
+      "z": 0.3,
+      "length": 0.6,
+      "width": 0.6,
+      "height": 0.8,
+      "clearance": 0.3,
+      "rough_desc": "现场实际避让障碍"
+    }
+  ],
+  "ai_tuning_result": {
+    "champion_config": "配置 B (贴近人类激进型)",
+    "preferred_clearance": 0.3,
+    "clearance_cost": 10.0,
+    "step_weight": 0.8,
+    "dtw_to_human_m": 0.806,
+    "jerk_reduction_pct": 67.3
+  },
+  "created_at": "2026-11-10 21:30:00",
+  "updated_at": "2026-11-10 21:50:00"
+}

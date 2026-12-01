@@ -28,6 +28,8 @@ setup(
     entry_points={
         "console_scripts": [
             "bridge_node = pct_scan_bridge.bridge_node:main",
+            "live_global_planner = pct_scan_bridge.live_global_planner:main",
+            "go2_onboard_bridge = pct_scan_bridge.go2_onboard_bridge:main",
             "pct_route_smoke = pct_scan_bridge.route_smoke:main",
         ],
     },

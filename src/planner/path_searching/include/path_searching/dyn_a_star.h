@@ -60,6 +60,7 @@ private:
 	inline double getHeu(GridNodePtr node1, GridNodePtr node2);
 
 	bool ConvertToIndexAndAdjustStartEndPoints(const Eigen::Vector3d start_pt, const Eigen::Vector3d end_pt, Eigen::Vector3i &start_idx, Eigen::Vector3i &end_idx);
+	bool findNearestFreeIndex(const Eigen::Vector3i &seed_idx, const Eigen::Vector3d &prefer_pt, double yaw, int max_radius_cells, Eigen::Vector3i &free_idx);
 
 	inline Eigen::Vector3d Index2Coord(const Eigen::Vector3i &index) const;
 	inline bool Coord2Index(const Eigen::Vector3d &pt, Eigen::Vector3i &idx) const;

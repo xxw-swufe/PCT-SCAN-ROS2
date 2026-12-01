@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Go2 机载导航与采控工具</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- Sticky Top Telemetry Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">Go2</div>
+      <div style="min-width:0">
+        <div class="brand-title">Go2 机载系统工具</div>
+        <div class="brand-sub" id="top-host-sub">连接中...</div>
+      </div>
+    </div>
+
+    <nav class="desktop-tabs" id="desktop-tabs">
+      <button class="tab-btn active" data-tab="nav">选点导航</button>
+      <button class="tab-btn" data-tab="recorder">自由录包</button>
+      <button class="tab-btn" data-tab="services">机载服务</button>
+      <button class="tab-btn" data-tab="bags">数据包库</button>
+      <button class="tab-btn" data-tab="train">回放训练</button>
+    </nav>
+
+    <div class="top-metrics">
+      <span class="pill" id="pill-bat" title="电池电量">电量 --%</span>
+      <span class="pill" id="pill-gait" title="当前步态">步态 --</span>
+      <span class="pill" id="pill-disk" title="剩余存储">磁盘 --G</span>
+      <button class="btn btn-danger btn-sm" onclick="cancelLiveNav()" title="全局急停并取消当前导航">急停</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- ==================== TAB 1: 选点导航 ==================== -->
+    <section class="tab-panel active" id="tab-nav">
+      <div class="grid-2">
+        <div class="card" style="padding:10px">
+          <div class="card-hdr">
+            <div class="card-title">
+              <span class="dot" id="nav-dot"></span>
+              <span id="nav-status-text">等待连接 /go2_real/odom</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" onclick="toggleGait()" id="btn-gait-toggle">切经典步态</button>
+              <button class="btn btn-sm" onclick="centerLiveView()">居中</button>
+              <button class="btn btn-sm btn-warn" onclick="clearLiveMap()">清空地图</button>
+              <button class="btn btn-sm btn-danger" onclick="cancelLiveNav()">取消导航</button>
+            </div>
+          </div>
+
+          <div class="canvas-wrap" id="nav-canvas-wrap">
+            <canvas id="nav-canvas"></canvas>
+            <div class="canvas-hud-top">
+              <div class="mode-seg">
+                <button id="mode-goal" class="active" onclick="setTouchMode('goal')">选点/定朝向</button>
+                <button id="mode-pan" onclick="setTouchMode('pan')">拖拽查看</button>
+              </div>
+              <div class="hud-chip mono" id="hud-coord">X: 0.00 Y: 0.00</div>
+            </div>
+            <div class="canvas-hud-bot">
+              <div class="hud-chip" id="hud-hint">轻触只选点 · 按住拖拽定朝向 · 双指缩放</div>
+              <div class="hud-chip mono" id="hud-cmd">cmd: 0.00, 0.00, 0.00</div>
+            </div>
+          </div>
+
+          <div class="stat-grid" style="margin-top:10px">
+            <div class="stat-box">
+              <div class="stat-label">位置 (X, Y)</div>
+              <div class="stat-val mono" id="st-pose">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">速度 / 角速度</div>
+              <div class="stat-val mono" id="st-vel">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">最近障碍净空</div>
+              <div class="stat-val mono" id="st-clr">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">电机最高温度</div>
+              <div class="stat-val mono" id="st-temp">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="card">
+            <div class="card-hdr">
+              <div class="card-title">导航快捷控制</div>
+              <span class="pill" id="nav-stack-pill">导航栈 --</span>
+            </div>
+            <div class="btn-row" style="margin-bottom:10px">
+              <button class="btn btn-ok" id="btn-nav-start" style="flex:1" onclick="serviceAction('nav_stack','start')">启动机载导航栈</button>
+              <button class="btn" id="btn-nav-stop" onclick="stopNavStack()">关闭导航栈</button>
+            </div>
+            <label class="switch-row" style="margin-bottom:10px">
+              <span>每次选点自动录包（用于复盘训练）</span>
+              <input type="checkbox" id="chk-auto-rec" checked onchange="toggleAutoRecord(this.checked)" />
+            </label>
+            <div class="btn-row">
+              <label class="chip active"><input type="checkbox" id="lyr-costmap" checked onchange="redrawLive()" style="display:none"/>代价图</label>
+              <label class="chip active"><input type="checkbox" id="lyr-cloud" checked onchange="redrawLive()" style="display:none"/>雷达点</label>
+              <label class="chip active"><input type="checkbox" id="lyr-trail" checked onchange="redrawLive()" style="display:none"/>历史轨迹</label>
+              <label class="chip active"><input type="checkbox" id="lyr-paths" checked onchange="redrawLive()" style="display:none"/>规划路径</label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div class="card-title">实时规划日志</div>
+              <span class="muted" id="ep-active-label">空闲</span>
+            </div>
+            <div class="log-box" id="live-log-box">等待实时节点日志...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 自由录包 ==================== -->
+    <section class="tab-panel" id="tab-recorder">
+      <div class="rec-banner hidden" id="rec-active-banner">
+        <div>
+          <div style="font-weight:700;display:flex;align-items:center;gap:8px">
+            <span class="dot danger"></span>
+            <span>正在录制：<span class="mono" id="rec-active-name">--</span></span>
+          </div>
+          <div class="muted" id="rec-active-meta" style="margin-top:3px">0.0s · 0.0 MB · 0 话题</div>
+        </div>
+        <button class="btn btn-danger" onclick="stopRecording()">停止并存盘</button>
+      </div>
+
+      <div class="grid-2 grid-2-eq">
+        <!-- Left: Live Topic Picker -->
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title">自由选择 ROS 2 话题（已选 <span id="sel-topic-count" style="color:var(--accent)">0</span>）</div>
+            <div class="btn-row">
+              <button class="btn btn-sm" onclick="loadRecorderTopics()">刷新实时话题</button>
+              <button class="btn btn-sm btn-ghost" onclick="selectAllVisibleTopics(true)">全选当前</button>
+              <button class="btn btn-sm btn-ghost" onclick="clearSelectedTopics()">清空</button>
+            </div>
+          </div>
+
+          <div class="muted" style="margin-bottom:6px">一键套用预设（点击切换，可再自由增减）：</div>
+          <div class="chip-row" id="preset-chips"></div>
+
+          <div class="field" style="margin-bottom:8px">
+            <input class="input" id="topic-search" placeholder="搜索话题名或消息类型，例如 imu / cloud / camera ..." oninput="renderTopicList()" />
+          </div>
+
+          <div class="chip-row" id="cat-chips">
+            <button class="chip active" data-cat="all" onclick="setTopicCat('all')">全部</button>
+            <button class="chip" data-cat="lidar_imu" onclick="setTopicCat('lidar_imu')">雷达与IMU</button>
+            <button class="chip" data-cat="motion_rc" onclick="setTopicCat('motion_rc')">运动与遥控</button>
+            <button class="chip" data-cat="camera" onclick="setTopicCat('camera')">相机</button>
+            <button class="chip" data-cat="navigation" onclick="setTopicCat('navigation')">导航规划</button>
+            <button class="chip" data-cat="slam" onclick="setTopicCat('slam')">SLAM/LIO</button>
+            <button class="chip" data-cat="other" onclick="setTopicCat('other')">其他</button>
+          </div>
+
+          <div class="topic-list" id="topic-list">
+            <div class="muted" style="padding:16px;text-align:center">正在获取机器狗实时话题...</div>
+          </div>
+
+          <div class="btn-row" style="margin-top:10px">
+            <input class="input" id="custom-preset-name" placeholder="将当前勾选保存为自定义预设名称..." style="flex:1;min-width:160px" />
+            <button class="btn btn-sm" onclick="saveCurrentPreset()">保存预设</button>
+          </div>
+        </div>
+
+        <!-- Right: Recording Options + Lightweight Scenario Tag -->
+        <div class="card">
+          <div class="card-hdr">
+            <div class="card-title">录制设置与场景备注</div>
+            <span class="muted" id="rec-disk-hint">--</span>
+          </div>
+
+          <div class="field">
+            <label>数据袋前缀名</label>
+            <input class="input mono" id="rec-prefix" value="POINTLIO" placeholder="例如 POINTLIO / CORRIDOR" />
+          </div>
+
+          <div class="field">
+            <label>自动停止时长</label>
+            <select class="select" id="rec-duration">
+              <option value="0">手动停止（不限时）</option>
+              <option value="60">60 秒</option>
+              <option value="120" selected>120 秒（推荐建图）</option>
+              <option value="180">180 秒</option>
+              <option value="300">300 秒</option>
+              <option value="600">600 秒</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>场景地形标签（精简标注）</label>
+            <div class="chip-row" id="terrain-tag-chips"></div>
+          </div>
+
+          <div class="field">
+            <label>场景简短备注（可选）</label>
+            <textarea class="textarea" id="rec-notes" placeholder="例如：三楼走廊绕凳子闭环，先静止10秒给IMU初始化"></textarea>
+          </div>
+
+          <label class="switch-row" style="margin-bottom:8px">
+            <span>Foxy BestEffort QoS 防掉帧（强烈建议开启）</span>
+            <input type="checkbox" id="rec-auto-qos" checked />
+          </label>
+          <label class="switch-row" style="margin-bottom:14px">
+            <span>勾选相机话题时自动拉起 RealSense 驱动</span>
+            <input type="checkbox" id="rec-auto-cam" checked />
+          </label>
+
+          <div class="btn-row">
+            <button class="btn btn-danger" style="flex:1;min-height:46px;font-size:15px" id="btn-start-rec" onclick="startRecording()">开始机载录包</button>
+            <button class="btn" style="min-height:46px" onclick="stopRecording()">停止</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 机载服务 ==================== -->
+    <section class="tab-panel" id="tab-services">
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-hdr">
+          <div class="card-title">机器狗步态与紧急控制</div>
+          <span class="pill" id="svc-gait-pill">当前：--</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="setGait('classic')">切经典步态 (2010)</button>
+          <button class="btn" onclick="setGait('agile')">切灵动步态 (100)</button>
+          <button class="btn btn-danger" onclick="cancelLiveNav()">立即急停 (StopMove)</button>
+          <button class="btn btn-ghost" onclick="loadServices()">刷新状态</button>
+        </div>
+      </div>
+
+      <div class="grid-cards" id="services-grid"></div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="card-hdr">
+          <div class="card-title">服务运行日志：<span class="mono" id="svc-log-title">nav_stack</span></div>
+          <div class="btn-row">
+            <button class="btn btn-sm" onclick="viewServiceLog('nav_stack')">导航栈</button>
+            <button class="btn btn-sm" onclick="viewServiceLog('point_lio')">Point-LIO</button>
+            <button class="btn btn-sm" onclick="viewServiceLog('camera')">相机</button>
+            <button class="btn btn-sm btn-ghost" onclick="refreshCurrentServiceLog()">刷新</button>
+          </div>
+        </div>
+        <div class="log-box" id="svc-log-box" style="max-height:320px">点击上方按钮查看对应机载服务日志...</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: 数据包库 ==================== -->
+    <section class="tab-panel" id="tab-bags">
+      <div class="card">
+        <div class="card-hdr">
+          <div class="card-title">机载 ROS 2 Bags 库 <span class="muted mono" id="bags-root-label"></span></div>
+          <button class="btn btn-sm" onclick="loadBagsList()">刷新列表</button>
+        </div>
+        <div id="bags-list-wrap">
+          <div class="muted" style="padding:16px;text-align:center">加载中...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: 回放与训练 ==================== -->
+    <section class="tab-panel" id="tab-train">
+      <div class="grid-2">
+        <div class="card" style="padding:10px">
+          <div class="card-hdr">
+            <div class="card-title" id="replay-title">任务包回放画布</div>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" id="btn-replay-play" onclick="toggleReplayPlay()">播放</button>
+              <button class="btn btn-sm" onclick="resetReplay()">重头</button>
+            </div>
+          </div>
+          <div class="canvas-wrap" style="height:46vh;min-height:280px">
+            <canvas id="replay-canvas"></canvas>
+            <div class="canvas-hud-bot">
+              <div class="hud-chip mono" id="replay-frame-info">请从右侧选择一个导航任务包</div>
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;align-items:center;gap:10px">
+            <input type="range" id="replay-slider" min="0" max="0" value="0" oninput="seekReplay(this.value)" style="flex:1;accent-color:var(--accent)" />
+            <span class="mono muted" id="replay-time-lbl">0.0s</span>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <div class="card">
+            <div class="card-hdr">
+              <div class="card-title">离线参数寻优训练</div>
+              <span class="pill ok" id="train-pass-pill">通过率 --</span>
+            </div>
+            <div class="btn-row" style="margin-bottom:10px">
+              <button class="btn btn-primary" style="flex:1" id="btn-run-train" onclick="runMissionTrain()">基于历史包寻优训练</button>
+              <button class="btn btn-ok" onclick="applyLearnedParams()">热应用到实机</button>
+            </div>
+            <div class="log-box" id="train-summary-box" style="max-height:140px">暂无寻优结果。执行选点导航并录包后即可一键评测。</div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div class="card-title">导航任务包列表 (<span id="missions-count">0</span>)</div>
+              <button class="btn btn-sm" onclick="loadMissions()">刷新</button>
+            </div>
+            <div id="missions-list" style="max-height:42vh;overflow-y:auto"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" id="bottom-nav">
+    <button class="bnav-btn active" data-tab="nav">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+      <span>导航</span>
+    </button>
+    <button class="bnav-btn" data-tab="recorder">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+      <span>录包</span>
+    </button>
+    <button class="bnav-btn" data-tab="services">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/></svg>
+      <span>服务</span>
+    </button>
+    <button class="bnav-btn" data-tab="bags">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span>包库</span>
+    </button>
+    <button class="bnav-btn" data-tab="train">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>训练</span>
+    </button>
+  </nav>
+
+  <!-- Bag Info / Meta Modal -->
+  <div class="modal-backdrop" id="bag-modal" onclick="if(event.target===this) closeBagModal()">
+    <div class="modal">
+      <div class="card-hdr">
+        <div class="card-title mono" id="modal-bag-name">Bag 详情</div>
+        <button class="btn btn-sm" onclick="closeBagModal()">关闭</button>
+      </div>
+      <div class="muted" id="modal-bag-summary" style="margin-bottom:10px"></div>
+
+      <div class="field">
+        <label>地形标签</label>
+        <input class="input" id="modal-tag" placeholder="例如：走廊通道 / 凳子密集区" />
+      </div>
+      <div class="field">
+        <label>场景备注</label>
+        <textarea class="textarea" id="modal-notes"></textarea>
+      </div>
+      <div class="btn-row" style="margin-bottom:12px">
+        <button class="btn btn-primary btn-sm" onclick="saveBagModalMeta()">保存备注</button>
+        <a class="btn btn-ok btn-sm" id="modal-dl-link" href="#" download>打包下载 (.tar.gz)</a>
+      </div>
+
+      <div style="font-weight:700;font-size:13px;margin-bottom:6px">包含话题与频率统计</div>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>话题</th><th>消息数</th><th>平均频率</th></tr></thead>
+          <tbody id="modal-topics-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/static/canvas.js?v=4"></script>
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>

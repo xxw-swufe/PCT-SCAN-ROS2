@@ -184,16 +184,24 @@ def cpu_point2map(points, center, map_dim_x, map_dim_y, n_slice_init, slice_h0,
     layers_g = layers_g.reshape(n_slice_init, map_dim_x, map_dim_y)
     layers_c = layers_c.reshape(n_slice_init, map_dim_x, map_dim_y)
 
+    interval = layers_c - layers_g
+    valid_g = layers_g > -1e5
+    # Navigable ground: valid ground observation with sufficient clearance interval.
+    # Non-navigable obstacle cells (e.g., table legs, low bars, walls where interval < interval_min)
+    # are already classified as barriers. Floor cells adjacent to obstacle cells must NOT inherit
+    # an artificial cliff slope gradient; safety buffer around obstacles is handled by grey dilation inflation.
+    navigable_g = valid_g & (interval >= config.trav.interval_min)
+
+    diff_x1 = np.where(navigable_g[:, 1:-1, :] & navigable_g[:, :-2, :], np.abs(layers_g[:, 1:-1, :] - layers_g[:, :-2, :]), 0.0)
+    diff_x2 = np.where(navigable_g[:, 1:-1, :] & navigable_g[:, 2:, :], np.abs(layers_g[:, 1:-1, :] - layers_g[:, 2:, :]), 0.0)
+    diff_x_sq = np.maximum(diff_x1 ** 2, diff_x2 ** 2)
+
+    diff_y1 = np.where(navigable_g[:, :, 1:-1] & navigable_g[:, :, :-2], np.abs(layers_g[:, :, 1:-1] - layers_g[:, :, :-2]), 0.0)
+    diff_y2 = np.where(navigable_g[:, :, 1:-1] & navigable_g[:, :, 2:], np.abs(layers_g[:, :, 1:-1] - layers_g[:, :, 2:]), 0.0)
+    diff_y_sq = np.maximum(diff_y1 ** 2, diff_y2 ** 2)
+
     grad_mag_sq = np.zeros_like(layers_g)
     grad_mag_max = np.zeros_like(layers_g)
-    diff_x_sq = np.maximum(
-        (layers_g[:, 1:-1, :] - layers_g[:, :-2, :]) ** 2,
-        (layers_g[:, 1:-1, :] - layers_g[:, 2:, :]) ** 2,
-    )
-    diff_y_sq = np.maximum(
-        (layers_g[:, :, 1:-1] - layers_g[:, :, :-2]) ** 2,
-        (layers_g[:, :, 1:-1] - layers_g[:, :, 2:]) ** 2,
-    )
     grad_mag_sq[:, 1:-1, 1:-1] = (
         diff_x_sq[:, :, 1:-1] + diff_y_sq[:, 1:-1, :]
     )
@@ -203,21 +211,21 @@ def cpu_point2map(points, center, map_dim_x, map_dim_y, n_slice_init, slice_h0,
     map_seconds = time.perf_counter() - started
 
     started_trav = time.perf_counter()
-    interval = layers_c - layers_g
-    trav_cost = np.maximum(
-        0.0, 20.0 * (config.trav.interval_free - interval)
-    ).astype(np.float32)
-    barrier = interval < config.trav.interval_min
-    standable = grad_mag_sq <= step_stand ** 2
-    crossable = grad_mag_max <= step_cross ** 2
+    trav_cost = np.zeros_like(layers_g)
+    barrier = (interval < config.trav.interval_min) | ~valid_g
+    standable = (grad_mag_sq <= step_stand ** 2) & valid_g
+    crossable = (grad_mag_max <= step_cross ** 2) & valid_g
     neighbourhood = np.ones(
         (1, 2 * half_trav + 1, 2 * half_trav + 1), dtype=np.int16
     )
     standable_count = ndimage.convolve(
         standable.astype(np.int16), neighbourhood, mode="constant", cval=0
     )
-    crossing = ~standable
+    crossing = ~standable & valid_g
     barrier |= crossing & (~crossable | (standable_count < standable_th))
+    trav_cost[valid_g] = np.maximum(
+        0.0, 20.0 * (config.trav.interval_free - interval[valid_g])
+    )
     trav_cost[standable] += (
         15.0 * grad_mag_sq[standable] / max(step_stand ** 2, 1e-12)
     )
@@ -226,6 +234,7 @@ def cpu_point2map(points, center, map_dim_x, map_dim_y, n_slice_init, slice_h0,
         20.0 * grad_mag_max[accepted_crossing] / max(step_cross ** 2, 1e-12)
     )
     trav_cost[barrier] = config.trav.cost_barrier
+    trav_cost[~valid_g] = 0.0
 
     half_inf = int(
         (config.trav.safe_margin + config.trav.inflation) / resolution
@@ -455,7 +464,7 @@ def main() -> int:
             "VIRTUAL_ENV_PROMPT",
         ):
             system_python_env.pop(variable, None)
-        system_python_env["PYTHONNOUSERSITE"] = "1"
+        # system_python_env["PYTHONNOUSERSITE"] = "1"
         try:
             subprocess.run(
                 [

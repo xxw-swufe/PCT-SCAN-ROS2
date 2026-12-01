@@ -1,0 +1,127 @@
+{
+  "updated_at": "2026-11-19 19:59:20",
+  "episode_count": 2,
+  "best_config": {
+    "name": "当前默认配置",
+    "robot_radius": 0.25,
+    "preferred_clearance": 0.5,
+    "clearance_weight": 1.5,
+    "unknown_cost_weight": 2.6
+  },
+  "baseline_pass_rate_pct": 100.0,
+  "best_pass_rate_pct": 100.0,
+  "candidates": [
+    {
+      "name": "当前默认配置",
+      "robot_radius": 0.25,
+      "preferred_clearance": 0.5,
+      "clearance_weight": 1.5,
+      "unknown_cost_weight": 2.6,
+      "passed": 2,
+      "total": 2,
+      "pass_rate_pct": 100.0,
+      "recovered_failures": 1,
+      "total_failures": 1,
+      "avg_min_clearance_m": 0.308,
+      "score": 114.62,
+      "episodes": [
+        {
+          "id": "ep_20261119_195732",
+          "prev_outcome": "CANCELED",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        },
+        {
+          "id": "ep_20261119_195805",
+          "prev_outcome": "PLAN_FAIL",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        }
+      ]
+    },
+    {
+      "name": "宽裕稳健型 (高裕度+强居中)",
+      "robot_radius": 0.26,
+      "preferred_clearance": 0.6,
+      "clearance_weight": 2.4,
+      "unknown_cost_weight": 3.0,
+      "passed": 2,
+      "total": 2,
+      "pass_rate_pct": 100.0,
+      "recovered_failures": 1,
+      "total_failures": 1,
+      "avg_min_clearance_m": 0.308,
+      "score": 114.62,
+      "episodes": [
+        {
+          "id": "ep_20261119_195732",
+          "prev_outcome": "CANCELED",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        },
+        {
+          "id": "ep_20261119_195805",
+          "prev_outcome": "PLAN_FAIL",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        }
+      ]
+    },
+    {
+      "name": "脱困增强型 (紧凑半径+高未知代价)",
+      "robot_radius": 0.22,
+      "preferred_clearance": 0.45,
+      "clearance_weight": 1.8,
+      "unknown_cost_weight": 3.4,
+      "passed": 2,
+      "total": 2,
+      "pass_rate_pct": 100.0,
+      "recovered_failures": 1,
+      "total_failures": 1,
+      "avg_min_clearance_m": 0.253,
+      "score": 113.8,
+      "episodes": [
+        {
+          "id": "ep_20261119_195732",
+          "prev_outcome": "CANCELED",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        },
+        {
+          "id": "ep_20261119_195805",
+          "prev_outcome": "PLAN_FAIL",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        }
+      ]
+    },
+    {
+      "name": "窄门穿行型 (贴合足端+低障碍惩罚)",
+      "robot_radius": 0.2,
+      "preferred_clearance": 0.4,
+      "clearance_weight": 1.2,
+      "unknown_cost_weight": 2.8,
+      "passed": 2,
+      "total": 2,
+      "pass_rate_pct": 100.0,
+      "recovered_failures": 1,
+      "total_failures": 1,
+      "avg_min_clearance_m": 0.2,
+      "score": 113.0,
+      "episodes": [
+        {
+          "id": "ep_20261119_195732",
+          "prev_outcome": "CANCELED",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        },
+        {
+          "id": "ep_20261119_195805",
+          "prev_outcome": "PLAN_FAIL",
+          "offline_pass": true,
+          "mode": "direct_astar"
+        }
+      ]
+    }
+  ]
+}

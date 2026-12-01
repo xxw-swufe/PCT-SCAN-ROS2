@@ -83,6 +83,9 @@ namespace scan_planner
     go2_execution_frozen_sub_ = node_->create_subscription<std_msgs::msg::Bool>(
         "planning/go2_execution_frozen", 10,
         std::bind(&SCANReplanFSM::go2ExecutionFrozenCallback, this, std::placeholders::_1));
+    cancel_sub_ = node_->create_subscription<std_msgs::msg::Empty>(
+        "/planning/cancel", 10,
+        std::bind(&SCANReplanFSM::cancelCallback, this, std::placeholders::_1));
 
     bspline_pub_ = node_->create_publisher<scan_planner_msgs::msg::Bspline>("planning/bspline", 10);
     data_disp_pub_ = node_->create_publisher<scan_planner_msgs::msg::DataDisp>("planning/data_display", 100);
@@ -127,7 +130,7 @@ namespace scan_planner
     }
   }
 
-  void SCANReplanFSM::rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr &msg)
+  void SCANReplanFSM::rvizGoalCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr msg)
   {
     if (!msg)
       return;
@@ -144,7 +147,7 @@ namespace scan_planner
     waypointCallback(path);
   }
 
-  void SCANReplanFSM::waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
+  void SCANReplanFSM::waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr msg)
   {
     if (!msg || msg->poses.empty())
     {
@@ -344,7 +347,7 @@ namespace scan_planner
     return false;
   }
 
-  void SCANReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr &msg)
+  void SCANReplanFSM::pathCallback(const nav_msgs::msg::Path::ConstSharedPtr msg)
   {
     if (!msg || msg->poses.empty())
     {
@@ -385,9 +388,25 @@ namespace scan_planner
       {
         changeFSMExecState(GEN_NEW_TRAJ, "TRIG");
       }
-      else if (exec_state_ == EXEC_TRAJ)
+      else if (exec_state_ == EXEC_TRAJ || exec_state_ == REPLAN_TRAJ)
       {
-        changeFSMExecState(REPLAN_TRAJ, "TRIG");
+        bool sharp_turn = false;
+        const LocalTrajData *info = &planner_manager_->local_data_;
+        if (info->duration_ > 1e-3 && info->start_time_.seconds() > 1e-5)
+        {
+          const double t_cur = std::clamp((node_->now() - info->start_time_).seconds(), 0.0, info->duration_);
+          const Eigen::Vector2d cur_vel = info->velocity_traj_.evaluateDeBoorT(t_cur).head<2>();
+          const double t_look = std::min(1.5, planner_manager_->global_data_.global_duration_);
+          const Eigen::Vector2d ref_dir =
+              planner_manager_->global_data_.getPosition(t_look).head<2>() - odom_pos_.head<2>();
+          if (cur_vel.norm() > 0.05 && ref_dir.norm() > 0.15)
+          {
+            const double cos_align = cur_vel.normalized().dot(ref_dir.normalized());
+            if (cos_align < 0.35)
+              sharp_turn = true;
+          }
+        }
+        changeFSMExecState(sharp_turn ? GEN_NEW_TRAJ : REPLAN_TRAJ, "TRIG");
       }
 
       RCLCPP_INFO(node_->get_logger(), "Reference path accepted");
@@ -398,7 +417,7 @@ namespace scan_planner
     }
   }
 
-  void SCANReplanFSM::odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &msg)
+  void SCANReplanFSM::odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg)
   {
     odom_pos_(0) = msg->pose.pose.position.x;
     odom_pos_(1) = msg->pose.pose.position.y;
@@ -431,9 +450,25 @@ namespace scan_planner
     }
   }
 
-  void SCANReplanFSM::go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr &msg)
+  void SCANReplanFSM::go2ExecutionFrozenCallback(const std_msgs::msg::Bool::ConstSharedPtr msg)
   {
     go2_execution_frozen_ = msg->data;
+  }
+
+  void SCANReplanFSM::cancelCallback(const std_msgs::msg::Empty::ConstSharedPtr)
+  {
+    trigger_ = false;
+    have_target_ = false;
+    have_new_target_ = false;
+    need_hover_stop_ = false;
+    replan_fail_count_ = 0;
+    active_waypoints_.clear();
+    current_wp_ = 0;
+    planner_manager_->local_data_.start_time_ =
+        rclcpp::Time(0, 0, node_->get_clock()->get_clock_type());
+    planner_manager_->local_data_.duration_ = 0.0;
+    changeFSMExecState(WAIT_TARGET, "CANCEL");
+    RCLCPP_WARN(node_->get_logger(), "Received /planning/cancel -> cleared target and stopped");
   }
 
   void SCANReplanFSM::updateLocalTrajTimeFreeze()
@@ -792,7 +827,13 @@ namespace scan_planner
     start_vel_ = info->velocity_traj_.evaluateDeBoorT(t_cur);
     start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
 
-    const Eigen::Vector2d to_goal = end_pt_.head<2>() - odom_pos_.head<2>();
+    const Eigen::Vector2d ref_target_xy =
+        planner_manager_->global_data_.global_duration_ > 1e-3
+            ? planner_manager_->global_data_
+                  .getPosition(std::min(1.5, planner_manager_->global_data_.global_duration_))
+                  .head<2>()
+            : end_pt_.head<2>();
+    const Eigen::Vector2d to_goal = ref_target_xy - odom_pos_.head<2>();
     if (to_goal.norm() > 1e-3 && start_vel_.head<2>().dot(to_goal) < 0.0)
     {
       start_vel_.setZero();
@@ -844,7 +885,13 @@ namespace scan_planner
     start_vel_ = info->velocity_traj_.evaluateDeBoorT(t_cur);
     start_acc_ = info->acceleration_traj_.evaluateDeBoorT(t_cur);
 
-    const Eigen::Vector2d to_goal = end_pt_.head<2>() - odom_pos_.head<2>();
+    const Eigen::Vector2d ref_target_xy =
+        planner_manager_->global_data_.global_duration_ > 1e-3
+            ? planner_manager_->global_data_
+                  .getPosition(std::min(1.5, planner_manager_->global_data_.global_duration_))
+                  .head<2>()
+            : end_pt_.head<2>();
+    const Eigen::Vector2d to_goal = ref_target_xy - odom_pos_.head<2>();
     if (to_goal.norm() > 1e-3 && start_vel_.head<2>().dot(to_goal) < 0.0)
     {
       start_vel_.setZero();
@@ -864,8 +911,12 @@ namespace scan_planner
 
     /* ---------- check trajectory ---------- */
     constexpr double time_step = 0.01;
-    double t_cur = (node_->now() - info->start_time_).seconds();
+    double t_cur = std::clamp((node_->now() - info->start_time_).seconds(), 0.0, info->duration_);
     double t_2_3 = info->duration_ * 2 / 3;
+    const Eigen::Vector3d cur_pos = info->position_traj_.evaluateDeBoorT(t_cur);
+    const Eigen::Vector3d cur_next = info->position_traj_.evaluateDeBoorT(std::min(t_cur + time_step, info->duration_));
+    const bool start_in_obs = map->getInflateOccupancy(cur_pos, estimateYawFromSegment(cur_pos, cur_next)) != 0;
+    const double escape_grace = start_in_obs ? std::min(0.5, info->duration_ * 0.35) : 0.0;
     for (double t = t_cur; t < info->duration_; t += time_step)
     {
       if (t_cur < t_2_3 && t >= t_2_3) // If t_cur < t_2_3, only the first 2/3 partition of the trajectory is considered valid and will get checked.
@@ -875,6 +926,8 @@ namespace scan_planner
       Eigen::Vector3d pos_next = info->position_traj_.evaluateDeBoorT(std::min(t + time_step, info->duration_));
       if (map->getInflateOccupancy(pos, estimateYawFromSegment(pos, pos_next)))
       {
+        if (start_in_obs && (t - t_cur) <= escape_grace)
+          continue;
         if (planFromCurrentTraj()) // Make a chance
         {
           changeFSMExecState(EXEC_TRAJ, "SAFETY");
@@ -954,11 +1007,11 @@ namespace scan_planner
 
     auto info = &planner_manager_->local_data_;
 
-    /* publish traj */
+    /* publish stop traj (negative traj_id tells controller to stop and release pose lock) */
     scan_planner_msgs::msg::Bspline bspline;
     bspline.order = 3;
     bspline.start_time = info->start_time_;
-    bspline.traj_id = info->traj_id_;
+    bspline.traj_id = -1;
 
     Eigen::MatrixXd pos_pts = info->position_traj_.getControlPoint();
     bspline.pos_pts.reserve(pos_pts.cols());
@@ -1014,7 +1067,10 @@ namespace scan_planner
     {
       Eigen::Vector3d pos_t = planner_manager_->global_data_.getPosition(t);
       total_dist += (pos_t - prev_pos).norm();
-      if (total_dist >= planning_horizon_)
+      const double chord_dist = (pos_t - start_pt_).head<2>().norm();
+      // Stop at planning_horizon_ OR when the global detour bends strongly so local planning
+      // follows the detour corner instead of cutting a straight chord across a table/chair.
+      if (total_dist >= planning_horizon_ || (total_dist >= 0.90 && chord_dist < 0.78 * total_dist))
       {
         local_target_pt_ = pos_t;
         target_t = t;
@@ -1034,29 +1090,34 @@ namespace scan_planner
       bool found_free_target = false;
       double adjusted_t = target_t;
 
-      for (double dt = 0.0; dt <= duration; dt += t_step)
+      // Search BACKWARD along the reference detour path FIRST so an occupied lookahead never
+      // leaps forward across an obstacle/table straight to the far end of the room.
+      const double t_min_back = std::min(target_t, t_proj + 0.15);
+      for (double dt = t_step; target_t - dt >= t_min_back; dt += t_step)
       {
-        double t_forward = target_t + dt;
-        if (t_forward <= duration)
+        const double t_backward = target_t - dt;
+        const Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_backward);
+        if (targetOccupancy(pt) == 0)
         {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_forward);
+          local_target_pt_ = pt;
+          adjusted_t = t_backward;
+          found_free_target = true;
+          break;
+        }
+      }
+
+      // Only if no free point exists behind target_t, search slightly forward (capped at +1.2s)
+      if (!found_free_target)
+      {
+        const double t_max_fwd = std::min(duration, target_t + 1.2);
+        for (double dt = t_step; target_t + dt <= t_max_fwd; dt += t_step)
+        {
+          const double t_forward = target_t + dt;
+          const Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_forward);
           if (targetOccupancy(pt) == 0)
           {
             local_target_pt_ = pt;
             adjusted_t = t_forward;
-            found_free_target = true;
-            break;
-          }
-        }
-
-        double t_backward = target_t - dt;
-        if (t_backward >= std::max(0.0, t_proj))
-        {
-          Eigen::Vector3d pt = planner_manager_->global_data_.getPosition(t_backward);
-          if (targetOccupancy(pt) == 0)
-          {
-            local_target_pt_ = pt;
-            adjusted_t = t_backward;
             found_free_target = true;
             break;
           }

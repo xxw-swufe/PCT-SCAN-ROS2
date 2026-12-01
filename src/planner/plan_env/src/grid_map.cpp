@@ -60,6 +60,8 @@ void GridMap::initMap(rclcpp::Node *node)
   load_parameter(node_, "grid_map.frame_id", mp_.frame_id_, string("world"));
   load_parameter(node_, "grid_map.sliding_map_frame_id", mp_.sliding_map_frame_id_, string("sliding_map"));
   load_parameter(node_, "grid_map.ground_height", mp_.ground_height_, 0.0);
+  load_parameter(node_, "grid_map.min_obstacle_height", mp_.min_obstacle_height_, -100.0);
+  load_parameter(node_, "grid_map.min_obstacle_range", mp_.min_obstacle_range_, 0.0);
 
   load_parameter(node_, "grid_map.sensor_type", mp_.sensor_type_, string("lidar"));
   load_parameter(node_, "grid_map.cloud_is_world", mp_.cloud_is_world_, true);
@@ -159,6 +161,9 @@ void GridMap::initMap(rclcpp::Node *node)
   sliding_map_frame_sub_ = node_->create_subscription<nav_msgs::msg::Odometry>(
       "body_pose", rclcpp::SensorDataQoS(),
       std::bind(&GridMap::slidingMapFrameCallback, this, std::placeholders::_1));
+  map_reset_sub_ = node_->create_subscription<std_msgs::msg::Empty>(
+      "/global_costmap/reset", 10,
+      std::bind(&GridMap::mapResetCallback, this, std::placeholders::_1));
 
   occ_timer_ = node_->create_wall_timer(std::chrono::milliseconds(50),
                                         std::bind(&GridMap::updateOccupancyCallback, this));
@@ -420,6 +425,12 @@ void GridMap::updateSlidingMap(const Eigen::Vector3d& center)
   boundIndex(md_.local_bound_max_);
 }
 
+void GridMap::mapResetCallback(const std_msgs::msg::Empty::ConstSharedPtr)
+{
+  resetBuffer();
+  RCLCPP_WARN(node_->get_logger(), "[GridMap] Received /global_costmap/reset -> cleared local occupancy buffer");
+}
+
 void GridMap::resetBuffer()
 {
   resetAllMapData();
@@ -565,9 +576,12 @@ void GridMap::raycastProcess()
   Eigen::Vector3d half = Eigen::Vector3d(0.5, 0.5, 0.5);
   Eigen::Vector3d ray_pt, pt_w;
 
+  const double floor_z = md_.ray_pos_(2) - 0.38;
+
   for (int i = 0; i < md_.proj_points_cnt; ++i)
   {
     pt_w = md_.proj_points_[i];
+    bool is_floor_ray = false;
 
     // set flag for projected point
 
@@ -593,7 +607,11 @@ void GridMap::raycastProcess()
       }
       else
       {
-        vox_idx = setCacheOccupancy(pt_w, 1);
+        const double horiz_dist = (pt_w.head<2>() - md_.ray_pos_.head<2>()).norm();
+        const bool below_obs = (mp_.min_obstacle_height_ > -50.0) && (pt_w(2) < floor_z + mp_.min_obstacle_height_);
+        const bool inside_self = (mp_.min_obstacle_range_ > 1e-3) && (horiz_dist < mp_.min_obstacle_range_);
+        is_floor_ray = below_obs;
+        vox_idx = setCacheOccupancy(pt_w, (below_obs || inside_self) ? 0 : 1);
       }
     }
 
@@ -625,6 +643,19 @@ void GridMap::raycastProcess()
     {
       Eigen::Vector3d tmp = (ray_pt + half) * mp_.resolution_;
       length = (tmp - md_.ray_pos_).norm();
+
+      // Floor rays shot from body center down to the floor must not erode already-occupied
+      // chair legs or overhanging chair seats above min_obstacle_height_.
+      if (is_floor_ray && (mp_.min_obstacle_height_ > -50.0) &&
+          (tmp(2) >= floor_z + mp_.min_obstacle_height_))
+      {
+        Eigen::Vector3i tmp_id;
+        posToIndex(tmp, tmp_id);
+        if (isInMap(tmp_id) && md_.occupancy_buffer_[toAddress(tmp_id)] > mp_.min_occupancy_log_)
+        {
+          continue;
+        }
+      }
 
       vox_idx = setCacheOccupancy(tmp, 0);
 
@@ -834,7 +865,7 @@ void GridMap::depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr &i
   }
 }
 
-void GridMap::sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &pose_msg)
+void GridMap::sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr pose_msg)
 {
   if (mp_.sensor_type_ != "lidar")
     return;
@@ -863,13 +894,13 @@ void GridMap::sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &
   updateSlidingMap(md_.ray_pos_);
 }
 
-void GridMap::slidingMapFrameCallback(const nav_msgs::msg::Odometry::ConstSharedPtr &pose)
+void GridMap::slidingMapFrameCallback(const nav_msgs::msg::Odometry::ConstSharedPtr pose)
 {
   const geometry_msgs::msg::Point &pos = pose->pose.pose.position;
   md_.sliding_map_frame_pos_ = Eigen::Vector3d(pos.x, pos.y, pos.z);
 }
 
-void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &img)
+void GridMap::cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr img)
 {
   if (mp_.sensor_type_ != "lidar")
     return;

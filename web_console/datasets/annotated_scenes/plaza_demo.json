@@ -1,0 +1,35 @@
+{
+  "id": "plaza_demo",
+  "name": "Plaza 广场离散障碍物群避障",
+  "bag_name": "LIO_RTAB_plaza_ref",
+  "scenario_type": "obstacle_field",
+  "description": "37米长距离平面快速巡检，穿过多处静态立柱与不规则障碍物",
+  "start_point": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0
+  },
+  "goal_point": {
+    "x": 23.0,
+    "y": 10.0,
+    "z": 0.0
+  },
+  "floor_count": 1,
+  "height_gain": 0.65,
+  "obstacles": [
+    {
+      "name": "广场中央纪念柱",
+      "type": "cylinder",
+      "x": 12.0,
+      "y": 4.5,
+      "z": 0.0,
+      "length": 1.2,
+      "width": 1.2,
+      "height": 3.0,
+      "clearance": 0.6,
+      "description": "大型静态立柱"
+    }
+  ],
+  "created_at": "2026-11-10 20:00:00",
+  "updated_at": "2026-11-10 20:00:00"
+}

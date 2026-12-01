@@ -17,6 +17,7 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/image_encodings.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <tf2_ros/transform_broadcaster.h>
 #include <visualization_msgs/msg/marker.hpp>
 
@@ -61,6 +62,7 @@ struct MappingParameters {
   double resolution_, resolution_inv_;
   double obstacles_inflation_z_up, obstacles_inflation_z_down;
   double double_cylinder_radius_, double_cylinder_offset_;
+  double min_obstacle_height_, min_obstacle_range_;
   bool map_sliding_en_;
   double map_sliding_thresh_;
   int map_sliding_thresh_vox_;
@@ -206,9 +208,10 @@ private:
   // get depth image and sensor pose
   void depthPoseCallback(const sensor_msgs::msg::Image::ConstSharedPtr& img,
                          const nav_msgs::msg::Odometry::ConstSharedPtr& pose);
-  void sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr& pose);
-  void slidingMapFrameCallback(const nav_msgs::msg::Odometry::ConstSharedPtr& pose);
-  void cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& img);
+  void sensorPoseCallback(const nav_msgs::msg::Odometry::ConstSharedPtr  pose);
+  void slidingMapFrameCallback(const nav_msgs::msg::Odometry::ConstSharedPtr  pose);
+  void cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr  img);
+  void mapResetCallback(const std_msgs::msg::Empty::ConstSharedPtr msg);
 
   // update occupancy by raycasting
   void updateOccupancyCallback();
@@ -257,6 +260,7 @@ private:
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr lidar_pose_sub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sliding_map_frame_sub_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr map_reset_sub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr map_pub_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr map_inf_pub_;
   rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr sliding_map_bbox_pub_;

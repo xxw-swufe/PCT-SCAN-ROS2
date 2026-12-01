@@ -44,6 +44,12 @@ def generate_launch_description():
         DeclareLaunchArgument("astar_step_cost_weight", default_value="1.0"),
         DeclareLaunchArgument("tomogram_visual_min_cost", default_value="0.0"),
         DeclareLaunchArgument("tomogram_visual_max_cost", default_value="50.0"),
+        DeclareLaunchArgument("map_size_x", default_value="40.0"),
+        DeclareLaunchArgument("map_size_y", default_value="30.0"),
+        DeclareLaunchArgument("map_size_z", default_value="22.0"),
+        DeclareLaunchArgument("init_x", default_value="5.034396"),
+        DeclareLaunchArgument("init_y", default_value="4.966283"),
+        DeclareLaunchArgument("init_z", default_value="0.4"),
     ]
 
     bridge = IncludeLaunchDescription(
@@ -106,13 +112,13 @@ def generate_launch_description():
             "enable_local_sensing": LaunchConfiguration("enable_local_sensing"),
             "use_pcd_map": "true",
             "pcd_map_file": LaunchConfiguration("pcd_map_file"),
-            "map_size_x": "40.0",
-            "map_size_y": "30.0",
-            "map_size_z": "22.0",
+            "map_size_x": LaunchConfiguration("map_size_x"),
+            "map_size_y": LaunchConfiguration("map_size_y"),
+            "map_size_z": LaunchConfiguration("map_size_z"),
             # PCT paths describe floor height. SCAN body poses are 0.4 m above it.
-            "init_x": "5.034396",
-            "init_y": "4.966283",
-            "init_z": "0.4",
+            "init_x": LaunchConfiguration("init_x"),
+            "init_y": LaunchConfiguration("init_y"),
+            "init_z": LaunchConfiguration("init_z"),
             "use_sim_time": "false",
         }.items(),
     )

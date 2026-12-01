@@ -60,3 +60,14 @@ Thumbs.db
 /assets/spiral/pcd/*.pcd
 /assets/spiral/tomogram/*.pickle
 /assets/spiral/routes/*.csv
+
+# Local bags, replay caches, scratch logs, and onboard studio runtime state
+*.db3-shm
+*.db3-wal
+/*.log
+/dataset/real_world_bags/
+/dataset/mission_bags/
+/dataset/replay_cache/
+/onboard_studio/data/
+/onboard_studio/logs/
+/onboard_studio/ros2_ws/

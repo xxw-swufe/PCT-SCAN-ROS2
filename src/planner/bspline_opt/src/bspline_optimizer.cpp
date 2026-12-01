@@ -1015,16 +1015,22 @@ namespace scan_planner
         double tm, tmp;
         traj.getTimeSpan(tm, tmp);
         double t_step = (tmp - tm) / ((traj.evaluateDeBoorT(tmp) - traj.evaluateDeBoorT(tm)).norm() / grid_map_->getResolution());
+        const Eigen::Vector3d start_pos = traj.evaluateDeBoorT(tm);
+        const Eigen::Vector3d start_next = traj.evaluateDeBoorT(std::min(tm + t_step, tmp));
+        const bool start_in_obs = grid_map_->getInflateOccupancy(start_pos, estimateSegmentYaw(start_pos, start_next)) != 0;
+        const double escape_grace = start_in_obs ? std::min(tmp * 0.45, 2.5 * bspline_interval_) : 0.0;
         for (double t = tm; t < tmp * 2 / 3; t += t_step) // Only check the closest 2/3 partition of the whole trajectory.
         {
           Eigen::Vector3d pos = traj.evaluateDeBoorT(t);
           Eigen::Vector3d pos_next = traj.evaluateDeBoorT(std::min(t + t_step, tmp));
-          flag_occ = grid_map_->getInflateOccupancy(pos, estimateSegmentYaw(pos, pos_next));
-          if (flag_occ)
+          const bool pt_occ = grid_map_->getInflateOccupancy(pos, estimateSegmentYaw(pos, pos_next)) != 0;
+          if (pt_occ)
           {
-            //cout << "hit_obs, t=" << t << " P=" << traj.evaluateDeBoorT(t).transpose() << endl;
+            if (start_in_obs && t - tm <= escape_grace)
+              continue;
 
-            if (t <= bspline_interval_) // First 3 control points in obstacles!
+            flag_occ = true;
+            if (!start_in_obs && t <= bspline_interval_) // First 3 control points in obstacles!
             {
               cout << cps_.points.col(1).transpose() << "\n"
                    << cps_.points.col(2).transpose() << "\n"
